@@ -14,8 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 sys.path.append(
-    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts", "model"))
-)  # Add model directory to sys.path
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "model"))
+)
 from mva_solver import OpenNetworkMVASolver, ServiceCentre
 
 app = FastAPI(title="Analytical Queueing Network API", version="1.0.0")

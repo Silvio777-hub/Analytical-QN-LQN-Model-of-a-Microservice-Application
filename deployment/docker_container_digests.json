@@ -1,6 +1,0 @@
-{
-  "status": "unavailable",
-  "captured_at_utc": null,
-  "reason": "The original audit found no running containers, so historical image IDs and repository digests could not be collected or reconstructed.",
-  "containers": {}
-}

@@ -5,8 +5,8 @@ import sys
 
 import yaml
 
-# Determine project root (assumes this script lives in <project>/cli)
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+# Determine project root (this script lives in <project>/scripts/cli).
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 def run_collect_metrics():
@@ -40,7 +40,7 @@ def start_api_server(port: int):
         sys.executable,
         "-m",
         "uvicorn",
-        "api.app:app",
+        "scripts.api.app:app",
         "--host",
         "0.0.0.0",
         "--port",
