@@ -36,7 +36,7 @@ def dashboard():
 
 
 # Path to data files (adjust if repository root differs)
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 MEASUREMENT_CSV = os.path.join(
     PROJECT_ROOT, "data", "processed", "empirical_measurements.csv"
 )
