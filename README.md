@@ -31,24 +31,50 @@ flowchart LR
 
 ## Quick start
 
-Python 3.11 is used by the performance-gate workflow.
+**Version:** `1.0.0` (matches [`CITATION.cff`](CITATION.cff)) — tested on **Python 3.11–3.13** in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-python -m pytest tests/ -q
-python scripts/model/queueing_network.py --rate 10 --replicas '{"Frontend":3}'
+python -m pytest -v
+python scripts/model/queueing_network.py --arrival-rate 10.0 --replicas '{"Frontend":3}'
 ```
 
-Run the model in Docker from the repository root:
+*(Note: `--arrival-rate` is the canonical flag used in CI; `--rate` and `--arrival` are supported aliases.)*
+
+Or run the full reproducible pipeline (`.\run_all.ps1` on Windows, `./run_all.sh` on Linux/macOS).
+
+## FastAPI service
+
+Start the local-only API server (no authentication; bind to `127.0.0.1`, not `0.0.0.0` in untrusted networks):
+
+```powershell
+python -m uvicorn scripts.api.app:app --host 127.0.0.1 --port 8000
+```
+
+Endpoints:
+1. **`POST /solve`** — Solve the 11-centre network:
+   ```bash
+   curl -s -X POST http://127.0.0.1:8000/solve -H "Content-Type: application/json" -d '{"arrival_rate": 10.0, "replicas": {"Frontend": 3}}'
+   ```
+2. **`GET /measurements`** — Return the 11-row `data/processed/empirical_measurements.csv` dataset as JSON:
+   ```bash
+   curl -s http://127.0.0.1:8000/measurements
+   ```
+3. **`POST /api/v1/scale-prediction`** — Return per-service `utilization`, Erlang-C `P_Q`, `response_time_ms`, and `queue_length`:
+   ```bash
+   curl -s -X POST http://127.0.0.1:8000/api/v1/scale-prediction -H "Content-Type: application/json" -d '{"lambda": 10.0, "replicas": {"Frontend": 3}}'
+   ```
+
+Run the analytical model in Docker from the repository root:
 
 ```powershell
 docker build -f deployment/Dockerfile -t qn-model .
 docker run --rm qn-model
 ```
 
-The default container command runs the queueing-network model and prints its calculated system response time.
+The default container command runs `scripts/model/queueing_network.py` and prints its calculated system response time. *(Environment note: behind a corporate TLS-intercepting proxy, `docker build` may fail on `auth.docker.io` with `x509: certificate signed by unknown authority`; use pre-pulled base images or configure Docker Desktop's proxy/CA trust.)*
 
 ## Canonical model and evidence
 
@@ -98,9 +124,9 @@ Generated PNGs, dashboards, Word/PDF documents, presentations, raw data, caches,
 From the repository root:
 
 ```powershell
-python scripts/model/queueing_network.py --rate 100 --replicas '{"Frontend":3}' --save
-python scripts/model/queueing_network.py --rate 50 --replicas '{"Frontend":3}' --save
-python scripts/model/queueing_network.py --rate 10 --replicas '{"Frontend":3}' --save
+python scripts/model/queueing_network.py --arrival-rate 100 --replicas '{"Frontend":3}' --save
+python scripts/model/queueing_network.py --arrival-rate 50 --replicas '{"Frontend":3}' --save
+python scripts/model/queueing_network.py --arrival-rate 10 --replicas '{"Frontend":3}' --save
 python scripts/model/queueing_network.py --sweep --replicas '{"Frontend":3}'
 python scripts/model/mg1_variance_analyzer.py
 python scripts/model/usl_analyzer.py
@@ -123,9 +149,17 @@ python scripts/generate_project_explanation_docx.py
 ## Validation and deployment
 
 - [`docs/FINAL_REPORT.md`](docs/FINAL_REPORT.md) records canonical outputs and the separate empirical comparison.
-- [`docs/model_description.md`](docs/model_description.md) documents the model structure, traffic equations, utilization, response time, and assumptions.
-- The CI performance workflow runs the repository checks on Python 3.11.
-- `deployment/docker-compose.yaml` describes the optional Online Boutique and monitoring stack. It runs external containers and is separate from the analytical model container.
+- [`docs/model_description.md`](docs/model_description.md) documents the model structure, traffic equations, utilization, M/M/1 & M/M/c Erlang-C response time, and assumptions.
+- [`data/DATA_DICTIONARY.md`](data/DATA_DICTIONARY.md) documents CSV schemas, units, and dataset separation.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md) shows the service call graph and telemetry/solver data flow.
+- The CI workflows run on Python 3.11–3.13.
+- `deployment/docker-compose.yaml` describes the optional Online Boutique + monitoring stack (OFF by default). The canonical thesis evidence comes from the October 8, 2026 run (`start_time: 2026-10-08T17:58:26Z`, Locust `5.0` req/s, `687` traces / `6,642` spans). To start/stop the live stack locally:
+  ```powershell
+  Copy-Item .env.example .env
+  docker compose -f deployment/docker-compose.yaml --env-file .env up -d
+  # Expected ports: Frontend :8081 (or :8080), Prometheus :9090, Jaeger :16686, Grafana :3100, cAdvisor :8081/:8082
+  docker compose -f deployment/docker-compose.yaml --env-file .env down
+  ```
 
 ## License and attribution
 

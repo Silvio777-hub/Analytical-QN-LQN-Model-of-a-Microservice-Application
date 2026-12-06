@@ -48,12 +48,11 @@ graph TD
 - **Open Queueing Network**: External arrivals enter the system and eventually
   depart after being served.
 - **Queue Discipline**: First-Come-First-Served (FCFS) at all centres.
-- **Queue Type**: M/M/1 (single server, exponential service times, Poisson arrivals)
-  for each service centre.
+- **Queue Type**: M/M/1 (single server, $c_i = 1$) or M/M/c (multi-server Erlang-C, $c_i > 1$), exponential service times, Poisson arrivals.
 
 ### 3.2 Service Centres
 
-Each configured service centre is modelled as an M/M/1 queue. The canonical
+Each configured service centre is modelled as an M/M/1 ($c_i = 1$) or M/M/c ($c_i > 1$) queue. The canonical
 values below are loaded from
 [`scripts/model/queueing_network_parameters.json`](../scripts/model/queueing_network_parameters.json);
 that file is the source of truth for the solver.
@@ -135,15 +134,24 @@ For \(c_i=1\), this reduces to \(\rho_i=\lambda_i S_i\).
 **Stability condition**: \(\rho_i < 1\) for all *i* (otherwise the centre is
 unstable).
 
-### 4.4 Mean Response Time
+### 4.4 Mean Response Time (M/M/1 and M/M/c Erlang-C)
 
-For an M/M/1 queue (\(c_i=1\)):
+For a centre with $c_i$ parallel servers, offered load $a_i = \lambda_i S_i$, and per-server utilization $\rho_i = a_i / c_i < 1$:
+
+- **Single server ($c_i = 1$, M/M/1)**:
 
 ```
 Rᵢ = Sᵢ / (1 − ρᵢ)
 ```
 
-This includes both service time and waiting time.
+- **Multi-server ($c_i > 1$, M/M/c via Erlang-C)**:
+
+```
+C(c, a) = [(a^c / c!) * (c / (c - a))] / [sum_{k=0}^{c-1} (a^k / k!) + (a^c / c!) * (c / (c - a))]
+Rᵢ = Sᵢ + (C(cᵢ, aᵢ) · Sᵢ) / (cᵢ · (1 − ρᵢ))
+```
+
+For $c_i = 1$, $C(1, a_i) = \rho_i$ and the M/M/c formula reduces identically to $R_i = S_i / (1 - \rho_i)$. Both include service time and queueing waiting time.
 
 ### 4.5 Mean Number in System
 
@@ -177,14 +185,17 @@ X_sys = Σₖ λ₀ₖ = λ
    for aggregated web traffic).
 2. **Exponential service times**: Service times are exponentially distributed
    (simplification — real distributions may be heavier-tailed).
-3. **Independence**: Service times are independent across requests and centres.
-4. **Steady-state**: The system is in steady-state (workload is stationary).
-5. **No resource contention**: Each service centre is modelled independently
+3. **FCFS & infinite buffer**: Requests are served First-Come-First-Served with
+   no finite queue drops.
+4. **Independence**: Service times are independent across requests and centres.
+5. **Steady-state & stability**: The system is in steady-state with $\rho_i < 1$
+   at every service centre.
+6. **No resource contention**: Each service centre is modelled independently
    (no CPU/memory sharing effects between co-located services).
-6. **Single server per centre**: Each microservice has one instance (can be
-   extended to M/M/c for replicated services).
-7. **No network delays**: Network latency between services is negligible
-   compared to processing time.
+7. **Multi-server support**: Each microservice defaults to $c_i = 1$ and can be
+   scaled to $c_i > 1$ via M/M/c Erlang-C (`--replicas` or API `replicas`).
+8. **Not modelled**: Retries, request timeouts, garbage-collection pauses,
+   network congestion/propagation latency, and synchronous fan-out blocking.
 
 ## 6. Limitations and Discussion
 

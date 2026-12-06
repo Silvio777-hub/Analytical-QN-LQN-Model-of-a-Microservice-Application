@@ -91,5 +91,8 @@
       "system_response_time_ms": 23.5
     }
   ],
-  "capacity_status": "MODEL EXTRAPOLATION - NOT MEASURED"
+  "capacity_status": "MODEL EXTRAPOLATION - NOT MEASURED",
+  "fit_method": "Illustrative USL parameterization (not empirical regression)",
+  "fit_range": "N = 1..10 Frontend replicas",
+  "warning": "extrapolation"
 }

@@ -474,11 +474,33 @@ def sweep_arrival_rates(
     print(f"  Highest stable sampled arrival rate: {valid_rates[-1]} req/s")
 
 
+def _current_git_commit() -> str:
+    """Return short git commit hash if available, else 'unknown'."""
+    try:
+        import subprocess
+        return subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+    except Exception:
+        return "unknown"
+
+
 def save_results(results, output_dir="results", replicas=None):
     """Save model results to JSON for later comparison with empirical data."""
+    from datetime import datetime, timezone
+
     os.makedirs(output_dir, exist_ok=True)
 
     data = {
+        "metadata": {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "generated_by": "scripts/model/queueing_network.py",
+            "source": "scripts/model/queueing_network_parameters.json",
+            "git_commit": _current_git_commit(),
+            "solver_version": "OpenNetworkMVASolver/1.0",
+        },
         "service_names": results.service_names,
         "arrival_rates": results.arrival_rates.tolist(),
         "visit_ratios": results.visit_ratios.tolist(),
@@ -517,14 +539,25 @@ def save_parameters(service_names, service_times, routing_matrix, output_dir=Non
     else:
         routing_list = routing_matrix
 
-    data = {
+    out_file = os.path.join(output_dir, "queueing_network_parameters.json")
+    existing_provenance = None
+    if os.path.exists(out_file):
+        try:
+            with open(out_file, "r", encoding="utf-8") as f:
+                existing_provenance = json.load(f).get("provenance")
+        except Exception:
+            existing_provenance = None
+
+    data = {}
+    if existing_provenance:
+        data["provenance"] = existing_provenance
+    data.update({
         "service_names": service_names,
         "service_times": service_times,
         "routing_matrix": routing_list,
         "num_servers": get_default_num_servers(),
-    }
+    })
 
-    out_file = os.path.join(output_dir, "queueing_network_parameters.json")
     with open(out_file, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
     print(f"Model parameters saved to: {out_file}")

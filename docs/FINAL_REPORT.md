@@ -21,7 +21,7 @@ The separate live multi-tier dataset reports observed mean response times of
 10 req/s. Model predictions for those target rates are 24.21, 25.45, 26.85
 and 27.90 ms (single Frontend replica). Across these four paired observations, WMAPE is **97.95%**,
 MAPE is **96.63%**, MAE is **1,247.855 ms**, RMSE is **1,574.887 ms**, and
-R² is **-1.6803**. The dataset's measured throughput is also lower than its
+R² is **-1.6803** (computed comparison values—not measured accuracy; R² is negative because the model predictions of 24.21–27.90 ms have a larger squared residual against the observed 354.16–2,887.90 ms latencies than a constant-mean baseline). Note that `results/model_predictions.json` stores the canonical `Frontend c=3` scenario (`23.51 ms` at 10 req/s). The dataset's measured throughput is also lower than its
 configured target at every tier. These results indicate substantial
 model-to-run divergence; the available evidence does not establish a specific
 cause.

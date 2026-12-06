@@ -26,6 +26,7 @@ scripts/forensic_audit.py
 scripts/inspect_*.py
 scripts/test_*.py
 scripts/*explanation*.py
+!scripts/generate_project_explanation_docx.py
 scripts/*repair*.py
 scripts/*spefinal*.py
 scripts/*bullet*.py
@@ -49,7 +50,7 @@ results/*
 !results/*.json
 dashboard.html
 dashboard/
-scripts/api/static/
+# scripts/api/static/ is tracked so FastAPI root dashboard works on GitHub clones
 deployment/docker_container_digests.json
 results/figures/
 results/figures/explanation/
@@ -61,3 +62,5 @@ scripts/export_docx_to_pdf.py
 scripts/all_paras.txt
 scripts/equation_para_list.txt
 audit_october/
+
+!.env.example

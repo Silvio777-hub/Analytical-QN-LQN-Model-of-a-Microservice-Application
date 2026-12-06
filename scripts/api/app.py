@@ -209,6 +209,26 @@ class ScalePredictionRequest(BaseModel):
         return v
 
 
+def erlang_c_pq(a: float, c: int) -> float:
+    """Compute Erlang-C P(queueing) C(c, a) where a = rho * c = lambda * S = offered load."""
+    if c < 1:
+        raise ValueError("c must be >= 1")
+    if a <= 0.0:
+        return 0.0
+    rho_per_server = a / c
+    if rho_per_server >= 1.0:
+        return 1.0
+    if c == 1:
+        return a
+    sum_terms = 1.0
+    term = 1.0
+    for k in range(1, c):
+        term *= a / k
+        sum_terms += term
+    last_term = (term * a / c) / (1.0 - rho_per_server)
+    return last_term / (sum_terms + last_term)
+
+
 @app.post("/api/v1/scale-prediction", summary="Scale-aware QN prediction")
 def scale_prediction(body: dict) -> Dict[str, Any]:
     """
@@ -220,8 +240,8 @@ def scale_prediction(body: dict) -> Dict[str, Any]:
     ```
 
     **Response** (JSON):
-    - `utilization`      — per-service ρᵢ (M/M/1) or total offered load (M/M/c)
-    - `P_Q`              — Erlang-C probability of queueing at each service centre
+    - `utilization`      — per-service ρᵢ = λᵢ·Sᵢ / cᵢ (per-server utilization)
+    - `P_Q`              — Erlang-C probability of queueing `erlang_c_pq(a, c)` where `a = rho * c = lambda * S` = offered load
     - `response_time_ms` — per-service mean response time (ms)
     - `queue_length`     — per-service mean number in system (Little's Law)
 
@@ -250,6 +270,8 @@ def scale_prediction(body: dict) -> Dict[str, Any]:
     # Normalise replica key casing (report example uses lowercase "frontend")
     replicas: Dict[str, int] = {}
     for k, v in replicas_raw.items():
+        if int(v) < 1:
+            raise HTTPException(status_code=400, detail="replica counts must be positive")
         for name in service_names:
             if name.lower() == k.lower():
                 replicas[name] = int(v)
@@ -278,27 +300,16 @@ def scale_prediction(body: dict) -> Dict[str, Any]:
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Solver error: {e}")
 
-    def erlang_c_pq(rho: float, c: int) -> float:
-        """Compute Erlang-C P(queueing) probability."""
-        if c == 1:
-            return rho if rho < 1 else 1.0
-        rho_per_server = rho / c
-        if rho_per_server >= 1.0:
-            return 1.0
-        a = rho
-        sum_terms = sum((a**k) / math.factorial(k) for k in range(c))
-        last_term = (a**c) / math.factorial(c) / (1.0 - rho_per_server)
-        return last_term / (sum_terms + last_term)
-
     predictions = []
     for idx, name in enumerate(service_names):
-        rho = results.utilizations[idx]
+        rho_per_server = results.utilizations[idx]  # rho = a / c
         c = centres[idx].num_servers
-        pq = erlang_c_pq(rho, c)
+        a_offered = rho_per_server * c  # recover offered load a = lambda * S
+        pq = erlang_c_pq(a_offered, c)
         predictions.append(
             {
                 "service": name,
-                "utilization": round(rho, 6),
+                "utilization": round(rho_per_server, 6),
                 "P_Q": round(pq, 6),
                 "response_time_ms": (
                     round(results.mean_response_times[idx] * 1000, 4)

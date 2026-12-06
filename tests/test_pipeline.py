@@ -23,6 +23,7 @@ class TestEndToEndPipeline(unittest.TestCase):
 
     def test_01_raw_data_fixture_integrity(self):
         """Test raw trace fixture data integrity for all 11 services."""
+        # Synthetic aggregated fixture, NOT raw Jaeger export (1-key service_demands JSON for CI).
         fixture_path = os.path.join(PROJECT_ROOT, "data", "raw", "sample_jaeger_traces.json")
         self.assertTrue(os.path.exists(fixture_path), "sample_jaeger_traces.json fixture missing")
 

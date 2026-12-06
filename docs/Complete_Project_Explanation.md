@@ -259,7 +259,7 @@ No binary or local-only dashboard is required to reproduce the model outputs. Th
 
 ### 4.2 API and command-line workflow
 
-The optional FastAPI service is implemented in `scripts/api/app.py`; it loads the same canonical parameter JSON and exposes a solve interface. Start it from the repository root with `python -m uvicorn scripts.api.app:app --host 127.0.0.1 --port 8000`. The CLI workflow entry point is `scripts/cli/run_all.py`. The API and CLI are convenience interfaces; they do not define a different mathematical model.
+The optional FastAPI service is implemented in `scripts/api/app.py`; it loads the same canonical parameter JSON and exposes three endpoints: `POST /solve`, `GET /measurements`, and `POST /api/v1/scale-prediction` (plus `/` serving `scripts/api/static/index.html` locally). Start it from the repository root with `python -m uvicorn scripts.api.app:app --host 127.0.0.1 --port 8000`. The CLI workflow entry point is `scripts/cli/run_all.py`. The API and CLI are convenience interfaces; they do not define a different mathematical model.
 
 ## Chapter 5 — Validation, Docker, CI, and reproduction
 

@@ -1,4 +1,11 @@
 {
+  "provenance": {
+    "source_file": "data/raw/trace_data_20261008_175826.json",
+    "source_timestamp": "2026-10-08T17:58:26Z",
+    "derived_by": "scripts/data_collection/parse_traces.py (Redis 2.0 ms configured baseline)",
+    "derived_date": "2026-10-08",
+    "status": "UNVERIFIED - historical Oct 2026 run"
+  },
   "service_names": [
     "Frontend",
     "ProductCatalogService",

@@ -33,6 +33,16 @@ def main():
         image_id = container.get("Image")
         configured_image = container.get("Config", {}).get("Image")
         repo_digests = container.get("RepoDigests") or []
+        if not repo_digests and image_id:
+            img_inspected = subprocess.run(
+                ["docker", "image", "inspect", image_id],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            img_data = json.loads(img_inspected.stdout)
+            if img_data:
+                repo_digests = img_data[0].get("RepoDigests") or []
         name = container.get("Name", "").lstrip("/")
         if not image_id or not configured_image or not repo_digests:
             raise RuntimeError(f"Container {name or '<unknown>'} has incomplete image identity")
