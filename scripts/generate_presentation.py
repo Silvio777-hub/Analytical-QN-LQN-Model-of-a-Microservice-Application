@@ -9,7 +9,7 @@ Updated with canonical October 8, 2026 reconciled empirical data:
   - Frontend exclusive CPU demand S₀ = 18.88 ms (13.43× demand imbalance)
   - Single-replica capacity ceiling X₁ = 52.97 req/s
   - Multi-tier live validation: WMAPE = 82.81%, R² = −0.986 across 4 tiers
-  - Horizontal scaling: c = 3 replicas expands capacity to 148.75 req/s (93.6% USL)
+  - Horizontal scaling: illustrative USL extrapolation, not measured
   - Sensitivity analysis: Frontend captures 56.44% of total optimization ROI
 """
 import os, sys
@@ -115,7 +115,7 @@ add_header(slide2, "Executive Summary: Analytical Modeling vs. Trial-and-Error",
 
 stats = [
     ("Sole Bottleneck", "Frontend Gateway", "18.88 ms CPU (13.43× imbalance)", HIGHLIGHT_AMBER),
-    ("Optimal Scaling", "c = 3 Replicas", "148.75 req/s at 93.6% USL eff.", HIGHLIGHT_GREEN),
+    ("USL Scenario", "c = 3 Replicas", "148.75 req/s model extrapolation - not measured", HIGHLIGHT_GREEN),
     ("Capacity Ceiling", "52.97 req/s", "Single-pod saturation limit", ACCENT_BLUE),
     ("Optimization ROI", "56.44% in Gateway", "1.52 ms/ms speedup leverage", PRIMARY),
 ]
@@ -433,10 +433,10 @@ if os.path.exists(fig4_path):
 
 
 # ==========================================
-# SLIDE 8: Load Sweep & 500ms SLA Knee
+# SLIDE 8: Load Sweep & Unverified 500ms Policy Limit
 # ==========================================
 slide8 = prs.slides.add_slide(blank_layout)
-add_header(slide8, "Traffic Load Sweep: Non-Linear Knee & 500 ms SLA Breach", "Capacity Limits")
+add_header(slide8, "Traffic Load Sweep: Modeled Response & Unverified 500 ms Policy Limit", "Capacity Limits")
 
 card8 = add_card(slide8, Inches(0.8), Inches(1.5), Inches(5.4), Inches(5.4))
 tb8 = slide8.shapes.add_textbox(Inches(1.0), Inches(1.7), Inches(5.0), Inches(5.0))
@@ -453,7 +453,7 @@ points8 = [
     ("Arrival Rate Sweep: ", "Evaluated theoretical throughput curve from λ₀ = 0 to 52.97 req/s for a single Frontend pod."),
     ("Uncontended Region (0–20 req/s): ", "Response times remain sub-35 ms, with Frontend CPU under 38%."),
     ("Nominal Baseline (10 req/s): ", "Frontend CPU = 18.88%, theoretical uncontended latency R = 23.27 ms."),
-    ("500 ms SLA Breach Boundary: ", "Uncontended M/M/1 model reaches 500 ms SLA boundary above 50 req/s as ρ → 1.0."),
+    ("500 ms Policy Assumption (not verified): ", "A modeled centre-level response crossing is not a deployed or measured SLA."),
     ("Single-Pod Asymptotic Ceiling: ", "Hard physical limit at λ_sat = 52.97 req/s; requires multi-pod replication for higher throughput.")
 ]
 for bold_prefix, text in points8:
@@ -494,7 +494,7 @@ p9_h.font.color.rgb = PRIMARY
 points9 = [
     ("Erlang-C Multi-Server Model: ", "At λ₀ = 10 req/s, deploying c = 3 Frontend pods reduces queueing probability to C(3, 0.1888) = 0.11%."),
     ("Residence Time Near Physical Floor: ", "Frontend residence drops to 18.89 ms at c = 3, virtually eliminating queue wait times."),
-    ("Gunther's USL Capacity Model: ", "With contention σ = 0.0248 and coherency κ = 0.0031:\n• c = 3 capacity = 148.75 req/s (2.81× capacity expansion)\n• Scaling efficiency = 93.6%."),
+    ("Illustrative USL Extrapolation (not measured): ", "With illustrative, non-measured coefficients σ = 0.0248 and κ = 0.0031:\n• c = 3 estimate = 148.75 req/s\n• This is not a measured capacity."),
     ("Diminishing Marginal Gains: ", "Beyond c = 3, USL efficiency degrades (c = 6 yields 82.2% efficiency with minimal additional latency improvement).")
 ]
 for bold_prefix, text in points9:
@@ -602,9 +602,9 @@ slide12 = prs.slides.add_slide(blank_layout)
 add_header(slide12, "Actionable Platform Engineering Recommendations", "Production Implementation")
 
 recs = [
-    ("1. Horizontally Scale Frontend to c = 3 Replicas", "Sweet Spot", "Expands capacity from 52.97 to 148.75 req/s (2.81× expansion) at 93.6% USL efficiency, driving queueing delay under 0.11%."),
-    ("2. Optimize High-ROI Services (Frontend, Catalog, Currency)", "ROI: 90.6%", "Concentrate software profiling on Frontend (56.4% ROI), ProductCatalog (23.8%), and Currency (10.4%) to eliminate cascading latency."),
-    ("3. Configure Kubernetes HPA Target at ρ* = 66.7% CPU", "HPA Policy", "Set target CPU utilization to 66.7% (scale-up trigger at 8.33 req/s/replica) to prevent queue explosion before the 500 ms SLA threshold."),
+    ("1. Frontend Replica Scenario (c = 3)", "Model scenario", "The 148.75 req/s USL value is an illustrative extrapolation, not measured capacity."),
+    ("2. Profile service demands", "Not quantified", "Prioritise using canonical model demand; specific ROI percentages are not verified."),
+    ("3. HPA Policy Scenario", "Not deployed / not measured", "CPU targets and 500 ms limits are policy assumptions, not verified deployment results."),
     ("4. Add Percentile-Based Latency Alerting (P95/P99)", "Observability", "Tail latency amplification occurs before average CPU spikes; early P95 alerting prevents cascading connection timeouts."),
     ("5. Isolate High-Traffic Workloads in Dedicated Node Pools", "Platform", "Prevent shared-host CPU and network contention by separating gateway and storage tiers from compute-heavy ML backends.")
 ]
@@ -676,6 +676,15 @@ p13_close.font.color.rgb = ACCENT_CYAN
 p13_close.space_before = Pt(24)
 
 # Save
+for slide in prs.slides:
+    footer = slide.shapes.add_textbox(Inches(0.25), Inches(7.22), Inches(12.8), Inches(0.2))
+    paragraph = footer.text_frame.paragraphs[0]
+    paragraph.text = (
+        "Local-only, not in GitHub main, not verified by CI. "
+        "Illustrative/model values are not measurements unless explicitly identified."
+    )
+    paragraph.font.size = Pt(7)
+
 output_path = "SPE_2025-26_Final_Presentation_Janneh_Silvio.pptx"
 prs.save(output_path)
 print(f"Successfully generated presentation: {output_path}")

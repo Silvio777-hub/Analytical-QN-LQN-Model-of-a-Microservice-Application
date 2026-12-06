@@ -27,7 +27,9 @@ def load_model_parameters(path=PARAMETERS_PATH):
         raise ValueError("service_times must contain one value per service")
     if routing.shape != (len(names), len(names)):
         raise ValueError("routing_matrix must be square and match service_names")
-    if len(servers) != len(names) or any(int(count) < 1 for count in servers):
+    if len(servers) != len(names) or any(
+        not isinstance(count, int) or count < 1 for count in servers
+    ):
         raise ValueError("num_servers must contain a positive count per service")
     if np.any(service_times <= 0) or not np.all(np.isfinite(service_times)):
         raise ValueError("service_times must be finite and positive")

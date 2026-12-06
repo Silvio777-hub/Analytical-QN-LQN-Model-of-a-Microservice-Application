@@ -1,5 +1,7 @@
 {
   "hpa_policy": {
+    "status": "POLICY ASSUMPTION - NOT DEPLOYED / NOT MEASURED",
+    "sla_status": "POLICY ASSUMPTION - NOT VERIFIED",
     "sla_target_ms": 250.0,
     "sla_hard_limit_ms": 500.0,
     "max_utilization_target_rho": 0.9245,
@@ -60,5 +62,6 @@
     "ram_gb_hourly_usd": 0.0059,
     "monthly_cluster_overhead_usd": 75.0,
     "monthly_per_pod_usd": 18.45
-  }
+  },
+  "cost_status": "POLICY ASSUMPTION - NOT DEPLOYED / NOT MEASURED"
 }

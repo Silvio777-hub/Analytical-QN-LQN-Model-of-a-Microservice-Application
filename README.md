@@ -17,8 +17,8 @@ This repository contains the complete analytical performance engineering pipelin
 ### Key Architectural Findings:
 1. **Single Structural Bottleneck**: The **Frontend** microservice is the sole structural bottleneck ($S_0 = 18.88\text{ ms}$ exclusive CPU demand), saturating at $\lambda_{\text{sat}} = 52.97\text{ req/s}$ with a $13.43\times$ demand imbalance ratio over downstream services.
 2. **Single-Replica Saturation**: The canonical queueing model estimates Frontend saturation at **52.97 req/s**. This is a model boundary, not a measured SLA threshold.
-3. **Replica Scaling Estimates**: The USL scenario estimates **148.75 req/s** saturation capacity at three replicas. The HPA cost model separately estimates a **$130.34/month** three-replica deployment at its modeled 500 ms response-time boundary.
-4. **HPA Policy Estimate**: The selected policy uses a **250 ms operational target** and a **500 ms hard limit**. Its modeled CPU target is **90.6%**; these are analytical estimates, not a tested Kubernetes HPA deployment.
+3. **Replica Scaling Scenario**: **MODEL EXTRAPOLATION - NOT MEASURED**: the USL estimates **148.75 req/s** at three replicas using **ILLUSTRATIVE FIT - NOT MEASURED** coefficients (see `scripts/model/usl_analyzer.py:70`).
+4. **HPA Policy Scenario**: The **250 ms operational target**, **500 ms policy assumption (not verified)**, **90.6% CPU target**, and **$130.34/month cost** are **POLICY ASSUMPTION - NOT DEPLOYED / NOT MEASURED**.
 
 ---
 
@@ -65,8 +65,8 @@ The microservices application is modeled as an Open Jackson Queueing Network wit
 
 | Metric | Canonical Model Parameters | Checked-in Multi-Tier Run (`multitier_empirical_measurements.csv`) |
 | :--- | :--- | :--- |
-| **Weighted system RT @ $\lambda=10$ req/s** | **27.90 ms** (11-node MVA) | **2,887.90 ms** observed mean |
-| **Frontend response @ $\lambda=10$ req/s** | **23.27 ms** (modelled frontend centre) | Not separately reported in this CSV |
+| **Weighted system RT @ $\lambda=10$ req/s** | **27.90 ms (c=1) / 23.51 ms (c=3, current Frontend replicas=3)** | **2,887.90 ms** observed mean |
+| **Frontend response @ $\lambda=10$ req/s** | **23.27 ms (c=1) / 18.89 ms (c=3)** | Not separately reported in this CSV |
 | **Bottleneck Service** | **Frontend**; utilization is calculated from model demand and load | Not inferred from the measurement CSV |
 | **Saturation Limit $\lambda_{\text{sat}}$** | **52.97 req/s** (model estimate) | Not measured |
 | **Test Tiers** | Multi-tier analytical spectrum | **4 Tiers**: $\lambda \in \{2, 5, 8, 10\}\text{ req/s}$ |
@@ -74,6 +74,19 @@ The microservices application is modeled as an Open Jackson Queueing Network wit
 | **Multi-Tier $R^2$** | — | **-1.6803** |
 
 > **Interpretation:** The checked-in multi-tier run achieved 1.636-4.823 req/s against configured targets of 2-10 req/s, and its measured mean response times differ substantially from canonical model predictions. The available evidence does not establish a specific cause for the gap; the model and run should not be presented as a <5% validation.
+
+> **Deliverable provenance:** `SPEFinal.docx`, `SPEFinal_final.pdf`, `EXPLANATION.docx`, `EXPLANATION.pdf`, and `SPE_2025-26_Final_Presentation_Janneh_Silvio.pptx` are local-only, not in GitHub `main`, and not verified by CI.
+
+### Replica-utilization verification
+
+| External rate | Frontend replicas | Frontend per-server utilization | Frontend response time | System response time |
+|---:|---:|---:|---:|---:|
+| 10 req/s | 3 | 0.0629341045 | 18.8868874 ms | 23.5095245 ms |
+| 50 req/s | 3 | 0.314670522 | — | — |
+| 100 req/s | 3 | 0.629341045 | 25.5561779 ms | 30.6067500 ms |
+
+These are analytical model outputs using the canonical parameters, not live
+measurements. Per-server utilization is \(\rho_i=\lambda_i S_i/c_i\).
 
 ---
 
@@ -92,7 +105,7 @@ Located in [`scripts/ci_performance_gate.py`](scripts/ci_performance_gate.py) an
 
 ### 3. Mathematical HPA Autoscaler & Cost Optimizer
 Located in [`scripts/model/hpa_policy_optimizer.py`](scripts/model/hpa_policy_optimizer.py):
-- Calculates a modeled CPU target and capacity under the selected 250 ms operational target / 500 ms hard limit.
+- Calculates a modeled CPU target and capacity under **POLICY ASSUMPTION - NOT DEPLOYED / NOT MEASURED**, including a 250 ms operational target and a 500 ms limit that is not verified by deployment measurements.
 - Produces model-based replica capacity and cost scenarios; these are estimates, not a measured HPA rollout.
 
 ---

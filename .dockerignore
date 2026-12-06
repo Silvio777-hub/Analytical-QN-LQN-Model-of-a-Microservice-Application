@@ -13,3 +13,8 @@ get-pip.py
 *.pptx
 ruff_out.txt
 ruff_report.txt
+*
+!requirements.txt
+!scripts/
+!scripts/model/
+!scripts/model/**

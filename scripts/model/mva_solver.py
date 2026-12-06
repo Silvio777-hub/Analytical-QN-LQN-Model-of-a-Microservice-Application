@@ -10,9 +10,9 @@ Theory:
     - Routing matrix: P[i][j] = probability of going from centre i to j
     - Service demand at centre i: D_i = V_i * S_i
       where V_i = visit ratio, S_i = mean service time
-    - Utilization: ρ_i = λ_i * S_i  (for M/M/1)
+    - Per-server utilization: ρ_i = λ_i * S_i / c_i
     - Mean response time: R_i = S_i / (1 - ρ_i)  (for M/M/1)
-    - Mean number in system: N_i = ρ_i / (1 - ρ_i)  (Little's Law)
+    - Mean number in system: N_i = λ_i * R_i  (Little's Law)
 
 References:
   - Lazowska et al., "Quantitative System Performance", 1984
@@ -153,24 +153,23 @@ class OpenNetworkMVASolver:
         return service_time / (1.0 - utilization)
 
     def _response_time_mmc(
-        self, service_time: float, utilization: float, c: int
+        self, service_time: float, offered_load: float, c: int
     ) -> float:
         """
         Mean response time for M/M/c queue.
         Uses Erlang-C formula for the probability of queueing.
         """
         if c == 1:
-            return self._response_time_mm1(service_time, utilization)
+            return self._response_time_mm1(service_time, offered_load)
 
-        rho = utilization  # total utilization = λ*S
-        rho_per_server = rho / c
+        rho_per_server = offered_load / c
 
         if rho_per_server >= 1.0:
             return float("inf")
 
         # Erlang-C formula: P(queueing)
-        # C(c, a) where a = λ * S = ρ (offered load)
-        a = rho
+        # C(c, a) where a = λ * S is the offered load.
+        a = offered_load
         sum_terms = sum((a**k) / math.factorial(k) for k in range(c))
         last_term = (a**c) / math.factorial(c) * (1.0 / (1.0 - rho_per_server))
         prob_queue = last_term / (sum_terms + last_term)
@@ -204,8 +203,8 @@ class OpenNetworkMVASolver:
             lambda_i = lambdas[i]
 
             # Utilization
-            rho_i = lambda_i * S_i  # Total offered load
-            utilizations[i] = rho_i
+            rho_i = lambda_i * S_i  # Offered load across the service centre
+            utilizations[i] = rho_i / c_i
 
             if c_i == 1:
                 # M/M/1 queue
@@ -226,7 +225,9 @@ class OpenNetworkMVASolver:
                         f"Service centre '{self.centres[i].name}' is saturated: "
                         f"rho/c = {rho_per_server:.4f} >= 1.0."
                     )
-                response_times[i] = self._response_time_mmc(S_i, rho_i, c_i)
+                response_times[i] = self._response_time_mmc(
+                    S_i, rho_i, c_i
+                )
                 # Mean number in system via Little's Law
                 queue_lengths[i] = lambda_i * response_times[i]
                 num_in_service[i] = rho_i

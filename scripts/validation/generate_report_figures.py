@@ -66,6 +66,8 @@ V = np.linalg.solve(
     np.eye(len(SERVICES)) - MODEL["routing_matrix"].T,
     np.eye(len(SERVICES))[0],
 )
+NUM_SERVERS = np.asarray(MODEL["num_servers"], dtype=float)
+LAM_SAT = float(np.min(NUM_SERVERS / (V * S)))
 MEASUREMENTS_PATH = PROJECT_ROOT / "data" / "processed" / "empirical_measurements.csv"
 with open(MEASUREMENTS_PATH, newline="", encoding="utf-8") as file:
     measurement_rows = list(csv.DictReader(file))
@@ -189,13 +191,13 @@ def fig_7_2():
 
 
 def fig_7_3():
-    saturation_rate = 1.0 / np.max(V * S)
+    saturation_rate = LAM_SAT
     lambdas = np.linspace(0, saturation_rate * 0.99, 200)
     fig, ax = plt.subplots(figsize=(12, 6.5))
     colors = plt.cm.tab10(np.linspace(0, 1, 10))
     colors = np.vstack([colors, [[0.5, 0.0, 0.5, 1.0]]])
     for i in range(len(SERVICES)):
-        rho = lambdas * V[i] * S[i]
+        rho = lambdas * V[i] * S[i] / NUM_SERVERS[i]
         ax.plot(
             lambdas,
             rho,
@@ -227,7 +229,7 @@ def fig_7_3():
     ax.set_xlabel("External Arrival Rate $\\lambda$ (req/s)")
     ax.set_ylabel("Utilization $\\rho_i$")
     ax.set_title(
-        "Figure 8: Service Centre Utilization vs. Arrival Rate",
+        "Figure 8: Per-Server Utilization vs. Arrival Rate",
         fontweight="bold",
     )
     ax.set_ylim(0, 1.1)
@@ -240,14 +242,11 @@ def fig_7_3():
 
 
 def fig_7_4():
-    saturation_rate = 1.0 / np.max(V * S)
+    saturation_rate = LAM_SAT
     lambdas = np.linspace(0.1, saturation_rate * 0.99, 300)
     Rsys = np.full_like(lambdas, np.nan)
     for idx, lam in enumerate(lambdas):
-        rho = lam * V * S
-        if np.any(rho >= 1.0):
-            break
-        Rsys[idx] = np.sum(V * (S / (1 - rho))) * 1000
+        Rsys[idx] = solve_model(MODEL, float(lam)).system_response_time * 1000
 
     valid = ~np.isnan(Rsys)
     fig, ax = plt.subplots(figsize=(11, 6))
@@ -257,7 +256,7 @@ def fig_7_4():
         color=BLUE,
         linewidth=2.5,
         zorder=3,
-        label="$R_{sys}$ (M/M/1 upper bound)",
+        label="$R_{sys}$ (configured M/M/c centres)",
     )
 
     Rsys_10 = solve_model(MODEL, 10.0).system_response_time * 1000

@@ -74,13 +74,22 @@ def get_default_service_times() -> list[float]:
     """
     params_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "queueing_network_parameters.json")
     if os.path.exists(params_file):
-        try:
-            with open(params_file, "r", encoding="utf-8") as f:
-                p = json.load(f)
-            if "service_times" in p and len(p["service_times"]) == K:
-                return p["service_times"]
-        except Exception:
-            pass
+        with open(params_file, "r", encoding="utf-8") as f:
+            parameters = json.load(f)
+        service_times = parameters["service_times"]
+        if (
+            len(service_times) != K
+            or any(
+                not isinstance(value, (int, float))
+                or not np.isfinite(value)
+                or value <= 0
+                for value in service_times
+            )
+        ):
+            raise ValueError(
+                f"service_times in {params_file} must contain {K} finite positive numbers"
+            )
+        return service_times
 
     return [
         0.01888023134953898,  # Frontend (Gateway)
@@ -103,15 +112,18 @@ def get_default_routing_matrix() -> np.ndarray:
     """
     params_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "queueing_network_parameters.json")
     if os.path.exists(params_file):
-        try:
-            with open(params_file, "r", encoding="utf-8") as f:
-                p = json.load(f)
-            if "routing_matrix" in p:
-                mat = np.array(p["routing_matrix"])
-                if mat.shape == (K, K):
-                    return mat
-        except Exception:
-            pass
+        with open(params_file, "r", encoding="utf-8") as f:
+            parameters = json.load(f)
+        matrix = np.asarray(parameters["routing_matrix"], dtype=float)
+        if (
+            matrix.shape != (K, K)
+            or not np.all(np.isfinite(matrix))
+            or np.any(matrix < 0)
+        ):
+            raise ValueError(
+                f"routing_matrix in {params_file} must be a finite nonnegative {K}x{K} matrix"
+            )
+        return matrix
 
     P = np.zeros((K, K))
     P[0][1] = 0.5337  # Frontend -> ProductCatalogService
@@ -130,6 +142,50 @@ def get_default_routing_matrix() -> np.ndarray:
     P[6][8] = 0.1384  # CheckoutService -> PaymentService
     P[6][9] = 0.1377  # CheckoutService -> EmailService
     return P
+
+
+def get_default_num_servers() -> list[int]:
+    """Load configured server counts, defaulting to one server per centre."""
+    params_file = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "queueing_network_parameters.json",
+    )
+    if os.path.exists(params_file):
+        with open(params_file, "r", encoding="utf-8") as file:
+            parameters = json.load(file)
+        counts = parameters.get("num_servers", [1] * K)
+        if (
+            len(counts) != K
+            or any(not isinstance(count, int) or count < 1 for count in counts)
+        ):
+            raise ValueError(
+                f"num_servers in {params_file} must contain {K} positive integers"
+            )
+        return counts
+    return [1] * K
+
+
+def resolve_num_servers(replicas: dict[str, int] | None = None) -> list[int]:
+    """Apply per-service replica overrides to the configured server counts."""
+    counts = get_default_num_servers()
+    replicas = replicas or {}
+    for index, name in enumerate(SERVICE_NAMES):
+        for replica_name, replica_count in replicas.items():
+            name_clean = name.lower().replace("service", "")
+            replica_clean = replica_name.lower().replace("service", "")
+            if (
+                replica_clean == name_clean
+                or replica_clean in name_clean
+                or name_clean in replica_clean
+            ):
+                count = int(replica_count)
+                if count < 1:
+                    raise ValueError(
+                        f"Replica count for {replica_name!r} must be positive"
+                    )
+                counts[index] = count
+                break
+    return counts
 
 
 def get_default_external_arrivals(arrival_rate: float = 10.0) -> np.ndarray:
@@ -244,31 +300,16 @@ def build_model(
     if replicas:
         print(f"  [Model] Using replica counts: {replicas}")
 
+    server_counts = resolve_num_servers(replicas)
     centres = []
     for i in range(K):
         name = SERVICE_NAMES[i]
-        num_servers = 1
-
-        # Check replica override (handling case/suffix variations)
-        if name in replicas:
-            num_servers = int(replicas[name])
-        else:
-            for rk, rv in replicas.items():
-                rk_clean = rk.lower().replace("service", "")
-                name_clean = name.lower().replace("service", "")
-                if (
-                    rk_clean == name_clean
-                    or rk_clean in name_clean
-                    or name_clean in rk_clean
-                ):
-                    num_servers = int(rv)
-                    break
 
         centres.append(
             ServiceCentre(
                 name=name,
                 service_time=service_times[i],
-                num_servers=num_servers,
+                num_servers=server_counts[i],
             )
         )
 
@@ -430,10 +471,10 @@ def sweep_arrival_rates(
         f"\n  Bottleneck at max load ({valid_rates[-1]} req/s): "
         f"{SERVICE_NAMES[bottleneck_idx]} (util = {last_utils[bottleneck_idx]:.4f})"
     )
-    print(f"  Max stable arrival rate: ~{valid_rates[-1]} req/s")
+    print(f"  Highest stable sampled arrival rate: {valid_rates[-1]} req/s")
 
 
-def save_results(results, output_dir="results"):
+def save_results(results, output_dir="results", replicas=None):
     """Save model results to JSON for later comparison with empirical data."""
     os.makedirs(output_dir, exist_ok=True)
 
@@ -447,6 +488,10 @@ def save_results(results, output_dir="results"):
         "throughputs": results.throughputs.tolist(),
         "system_throughput": results.system_throughput,
         "system_response_time_ms": results.system_response_time * 1000,
+        "external_arrival_rate_rps": results.system_throughput,
+        "num_servers": resolve_num_servers(replicas),
+        "replica_overrides": replicas or {},
+        "utilization_definition": "per-server: lambda_i * service_time_i / num_servers_i",
     }
 
     out_file = os.path.join(output_dir, "model_predictions.json")
@@ -476,7 +521,7 @@ def save_parameters(service_names, service_times, routing_matrix, output_dir=Non
         "service_names": service_names,
         "service_times": service_times,
         "routing_matrix": routing_list,
-        "num_servers": [1] * len(service_names),  # default
+        "num_servers": get_default_num_servers(),
     }
 
     out_file = os.path.join(output_dir, "queueing_network_parameters.json")
@@ -542,7 +587,7 @@ def main():
 
     # Save results
     if args.save:
-        save_results(results)
+        save_results(results, replicas=replicas_dict)
         # Also save parameters for API
         save_parameters(SERVICE_NAMES, service_times, routing_matrix)
 

@@ -72,12 +72,13 @@
     },
     "Redis": {
       "mean_sec": 0.002,
-      "std_sec": 0.001,
-      "cv": 0.5,
+      "std_sec": 0.0006,
+      "cv": 0.3,
       "p95_sec": 0.0038,
       "p99_sec": 0.0055
     }
   },
+  "utilization_method": "Per-server M/G/1 approximation with evenly balanced arrivals; M/G/c is not solved exactly.",
   "nominal_solution_lambda_5": {
     "arrival_rate_rps": 5.0,
     "system_rt_mm1_ms": 25.45,
@@ -86,6 +87,7 @@
     "nodes": [
       {
         "service": "Frontend",
+        "num_servers": 1,
         "demand_ms": 18.88,
         "visit_ratio": 1.0,
         "cv": 19.054,
@@ -100,6 +102,7 @@
       },
       {
         "service": "ProductCatalogService",
+        "num_servers": 1,
         "demand_ms": 0.32,
         "visit_ratio": 0.637,
         "cv": 29.442,
@@ -114,6 +117,7 @@
       },
       {
         "service": "CurrencyService",
+        "num_servers": 1,
         "demand_ms": 1.6,
         "visit_ratio": 0.277,
         "cv": 4.381,
@@ -128,6 +132,7 @@
       },
       {
         "service": "CartService",
+        "num_servers": 1,
         "demand_ms": 35.23,
         "visit_ratio": 0.04,
         "cv": 1.946,
@@ -142,6 +147,7 @@
       },
       {
         "service": "RecommendationService",
+        "num_servers": 1,
         "demand_ms": 3.83,
         "visit_ratio": 0.09,
         "cv": 6.43,
@@ -156,6 +162,7 @@
       },
       {
         "service": "AdService",
+        "num_servers": 1,
         "demand_ms": 19.88,
         "visit_ratio": 0.022,
         "cv": 1.424,
@@ -170,6 +177,7 @@
       },
       {
         "service": "CheckoutService",
+        "num_servers": 1,
         "demand_ms": 33.52,
         "visit_ratio": 0.037,
         "cv": 2.8,
@@ -184,6 +192,7 @@
       },
       {
         "service": "ShippingService",
+        "num_servers": 1,
         "demand_ms": 13.44,
         "visit_ratio": 0.014,
         "cv": 3.893,
@@ -198,6 +207,7 @@
       },
       {
         "service": "PaymentService",
+        "num_servers": 1,
         "demand_ms": 47.94,
         "visit_ratio": 0.005,
         "cv": 4.808,
@@ -212,6 +222,7 @@
       },
       {
         "service": "EmailService",
+        "num_servers": 1,
         "demand_ms": 1.29,
         "visit_ratio": 0.005,
         "cv": 3.073,
@@ -226,28 +237,30 @@
       },
       {
         "service": "Redis",
+        "num_servers": 1,
         "demand_ms": 2.0,
         "visit_ratio": 0.038,
-        "cv": 0.5,
-        "pk_variance_penalty": 0.62,
+        "cv": 0.3,
+        "pk_variance_penalty": 0.55,
         "utilization": 0.0004,
         "r_mm1_ms": 2.0,
         "r_mg1_ms": 2.0,
-        "p50_ms": 1.79,
-        "p90_ms": 3.28,
-        "p95_ms": 3.89,
-        "p99_ms": 5.37
+        "p50_ms": 1.92,
+        "p90_ms": 2.79,
+        "p95_ms": 3.1,
+        "p99_ms": 3.79
       }
     ]
   },
   "high_load_solution_lambda_10": {
     "arrival_rate_rps": 10.0,
     "system_rt_mm1_ms": 27.9,
-    "system_rt_mg1_ms": 823.73,
+    "system_rt_mg1_ms": 823.72,
     "mg1_vs_mm1_gap_ms": 795.83,
     "nodes": [
       {
         "service": "Frontend",
+        "num_servers": 1,
         "demand_ms": 18.88,
         "visit_ratio": 1.0,
         "cv": 19.054,
@@ -262,6 +275,7 @@
       },
       {
         "service": "ProductCatalogService",
+        "num_servers": 1,
         "demand_ms": 0.32,
         "visit_ratio": 0.637,
         "cv": 29.442,
@@ -276,6 +290,7 @@
       },
       {
         "service": "CurrencyService",
+        "num_servers": 1,
         "demand_ms": 1.6,
         "visit_ratio": 0.277,
         "cv": 4.381,
@@ -290,6 +305,7 @@
       },
       {
         "service": "CartService",
+        "num_servers": 1,
         "demand_ms": 35.23,
         "visit_ratio": 0.04,
         "cv": 1.946,
@@ -300,10 +316,11 @@
         "p50_ms": 16.1,
         "p90_ms": 80.09,
         "p95_ms": 126.14,
-        "p99_ms": 324.89
+        "p99_ms": 324.9
       },
       {
         "service": "RecommendationService",
+        "num_servers": 1,
         "demand_ms": 3.83,
         "visit_ratio": 0.09,
         "cv": 6.43,
@@ -318,6 +335,7 @@
       },
       {
         "service": "AdService",
+        "num_servers": 1,
         "demand_ms": 19.88,
         "visit_ratio": 0.022,
         "cv": 1.424,
@@ -332,6 +350,7 @@
       },
       {
         "service": "CheckoutService",
+        "num_servers": 1,
         "demand_ms": 33.52,
         "visit_ratio": 0.037,
         "cv": 2.8,
@@ -346,6 +365,7 @@
       },
       {
         "service": "ShippingService",
+        "num_servers": 1,
         "demand_ms": 13.44,
         "visit_ratio": 0.014,
         "cv": 3.893,
@@ -360,13 +380,14 @@
       },
       {
         "service": "PaymentService",
+        "num_servers": 1,
         "demand_ms": 47.94,
         "visit_ratio": 0.005,
         "cv": 4.808,
         "pk_variance_penalty": 12.06,
         "utilization": 0.0024,
         "r_mm1_ms": 48.06,
-        "r_mg1_ms": 49.36,
+        "r_mg1_ms": 49.35,
         "p50_ms": 9.76,
         "p90_ms": 96.13,
         "p95_ms": 183.71,
@@ -374,6 +395,7 @@
       },
       {
         "service": "EmailService",
+        "num_servers": 1,
         "demand_ms": 1.29,
         "visit_ratio": 0.005,
         "cv": 3.073,
@@ -388,17 +410,18 @@
       },
       {
         "service": "Redis",
+        "num_servers": 1,
         "demand_ms": 2.0,
         "visit_ratio": 0.038,
-        "cv": 0.5,
-        "pk_variance_penalty": 0.62,
+        "cv": 0.3,
+        "pk_variance_penalty": 0.55,
         "utilization": 0.0008,
         "r_mm1_ms": 2.0,
         "r_mg1_ms": 2.0,
-        "p50_ms": 1.79,
-        "p90_ms": 3.28,
-        "p95_ms": 3.89,
-        "p99_ms": 5.37
+        "p50_ms": 1.92,
+        "p90_ms": 2.79,
+        "p95_ms": 3.1,
+        "p99_ms": 3.79
       }
     ]
   }

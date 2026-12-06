@@ -17,5 +17,5 @@ COPY . .
 # Environment configuration
 ENV PYTHONUNBUFFERED=1
 
-# Default command prints help usage
-CMD ["python", "scripts/model/queueing_network.py", "--help"]
+# Run the queueing network model by default.
+CMD ["python", "scripts/model/queueing_network.py"]

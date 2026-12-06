@@ -4,6 +4,7 @@
   "parameters": {
     "sigma_contention": 0.0248,
     "kappa_coherency": 0.0031,
+    "coefficient_status": "ILLUSTRATIVE FIT - NOT MEASURED",
     "base_saturation_capacity_rps": 52.9654526730372,
     "frontend_service_demand_s": 0.01888023134953898,
     "nominal_arrival_rate_rps": 10.0,
@@ -12,6 +13,7 @@
   },
   "selected_scenario": {
     "replicas": 3,
+    "scenario_status": "MODEL EXTRAPOLATION - NOT MEASURED",
     "usl_efficiency_percent": 93.6,
     "capacity_expansion_factor": 2.81,
     "system_latency_ms_at_10rps": 23.5,
@@ -88,5 +90,6 @@
       "efficiency_percent": 66.6,
       "system_response_time_ms": 23.5
     }
-  ]
+  ],
+  "capacity_status": "MODEL EXTRAPOLATION - NOT MEASURED"
 }

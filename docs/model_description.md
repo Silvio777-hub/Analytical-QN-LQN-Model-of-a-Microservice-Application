@@ -124,17 +124,20 @@ Vᵢ = λᵢ / Σₖ λ₀ₖ
 
 ### 4.3 Utilization
 
-For an M/M/1 queue, the utilization is:
+For centre \(i\) with \(c_i\) parallel servers, per-server utilization is:
 
 ```
-ρᵢ = λᵢ · Sᵢ
+ρᵢ = λᵢ · Sᵢ / cᵢ
 ```
 
-**Stability condition**: ρᵢ < 1 for all *i* (otherwise the queue grows unbounded).
+For \(c_i=1\), this reduces to \(\rho_i=\lambda_i S_i\).
+
+**Stability condition**: \(\rho_i < 1\) for all *i* (otherwise the centre is
+unstable).
 
 ### 4.4 Mean Response Time
 
-For an M/M/1 queue:
+For an M/M/1 queue (\(c_i=1\)):
 
 ```
 Rᵢ = Sᵢ / (1 − ρᵢ)
@@ -147,8 +150,10 @@ This includes both service time and waiting time.
 By Little's Law:
 
 ```
-Nᵢ = λᵢ · Rᵢ = ρᵢ / (1 − ρᵢ)
+Nᵢ = λᵢ · Rᵢ
 ```
+
+For M/M/1 only, this is also \(N_i=\rho_i/(1-\rho_i)\).
 
 ### 4.6 End-to-End Response Time
 

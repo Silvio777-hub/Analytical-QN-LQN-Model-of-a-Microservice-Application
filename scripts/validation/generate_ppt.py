@@ -105,7 +105,7 @@ def create_presentation():
     content = slide.placeholders[1].text_frame
     content.text = "Extended solver to M/M/c multi-server queues using Erlang-C."
     p = content.add_paragraph()
-    p.text = "Frontend saturation occurs at 12.5 req/s (Single replica)."
+    p.text = "Frontend single-replica saturation estimate: 52.97 req/s (model estimate, not measured)."
     p.level = 1
     p = content.add_paragraph()
     p.text = "Scaling Frontend to 2 replicas drops utilization to 40% and Erlang-C queuing probability (P_Q) to 22.8%."

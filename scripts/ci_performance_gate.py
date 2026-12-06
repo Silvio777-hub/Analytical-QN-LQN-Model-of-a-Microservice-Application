@@ -30,6 +30,7 @@ from typing import Dict, Any, List
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts", "model"))
 from analytics import load_model_parameters
+from mva_solver import OpenNetworkMVASolver, ServiceCentre
 
 DEFAULT_DEMANDS_PATH = os.path.join(PROJECT_ROOT, "data", "processed", "service_demands.json")
 DEFAULT_PREDICTIONS_PATH = os.path.join(PROJECT_ROOT, "results", "model_predictions.json")
@@ -93,8 +94,32 @@ def load_predictions(path: str) -> Dict[str, Any]:
     return predictions
 
 
+def solve_prediction_configuration(
+    model: Dict[str, Any], predictions: Dict[str, Any], arrival_rate: float
+):
+    """Solve using the server counts recorded with the generated predictions."""
+    server_counts = predictions.get("num_servers", model["num_servers"])
+    if len(server_counts) != len(model["service_names"]) or any(
+        not isinstance(count, int) or count < 1 for count in server_counts
+    ):
+        raise ValueError("Prediction num_servers must contain positive integers per service")
+
+    centres = [
+        ServiceCentre(name, float(service_time), num_servers=server_counts[index])
+        for index, (name, service_time) in enumerate(
+            zip(model["service_names"], model["service_times"])
+        )
+    ]
+    external_arrivals = np.zeros(len(centres), dtype=float)
+    external_arrivals[0] = arrival_rate
+    return OpenNetworkMVASolver(
+        centres, model["routing_matrix"], external_arrivals
+    ).solve()
+
+
 def evaluate_gates(demands: Dict[str, float], predictions: Dict[str, Any], args) -> List[Dict[str, Any]]:
     gates = []
+    model = load_model_parameters()
 
     # 1. Frontend Demand Gate
     fe_key = next((k for k in demands if "frontend" in k.lower()), None)
@@ -128,12 +153,13 @@ def evaluate_gates(demands: Dict[str, float], predictions: Dict[str, Any], args)
     })
 
     # 3. Nominal System Response Time Gate
-    r_sys = predictions["system_response_time_ms"]
+    nominal_result = solve_prediction_configuration(model, predictions, 5.0)
+    r_sys = float(nominal_result.system_response_time * 1000)
     pass_gate3 = r_sys <= args.max_nominal_rt_ms
     gates.append({
         "id": "GATE-03",
-        "name": "Nominal Response Time SLA",
-        "description": "Checks the visit-weighted queueing-network response metric at 5 req/s against its configured threshold.",
+        "name": "Nominal Response Time Guardrail (5 req/s)",
+        "description": "Checks the configured-server model response at 5 req/s against a CI policy threshold; not a deployed SLA.",
         "measured": f"{r_sys:.2f} ms",
         "threshold": f"<= {args.max_nominal_rt_ms:.2f} ms",
         "status": "PASS" if pass_gate3 else "FAIL",
@@ -142,7 +168,6 @@ def evaluate_gates(demands: Dict[str, float], predictions: Dict[str, Any], args)
 
     # 4. Bottleneck Invariance & Stability Gate
     # In Open Queueing Networks, the bottleneck is the station with the largest total demand D_i = V_i * S_i
-    model = load_model_parameters()
     visit_ratios = np.linalg.solve(
         np.eye(len(model["service_names"])) - model["routing_matrix"].T,
         np.eye(len(model["service_names"]))[0],
@@ -162,18 +187,15 @@ def evaluate_gates(demands: Dict[str, float], predictions: Dict[str, Any], args)
         "passed": pass_gate4
     })
 
-    # 5. Near-Saturation Knee Margin Gate
-    # Frontend M/M/1 residence time at the configured 10 req/s checkpoint.
-    rho_10 = 10.0 * (s_fe / 1000.0)
-    if rho_10 >= 1:
-        rt_10_est = float("inf")
-    else:
-        rt_10_est = s_fe / (1.0 - rho_10)
+    # 5. Frontend residence-time guardrail at the 10 req/s checkpoint.
+    result_10 = solve_prediction_configuration(model, predictions, 10.0)
+    rho_10 = float(result_10.utilizations[0])
+    rt_10_est = float(result_10.mean_response_times[0] * 1000)
     pass_gate5 = rt_10_est <= 600.0
     gates.append({
         "id": "GATE-05",
-        "name": "Near-Saturation Knee Stability (10 req/s)",
-        "description": "Checks the modeled Frontend residence time at 10 req/s against the configured guardrail.",
+        "name": "Frontend Response Guardrail (10 req/s)",
+        "description": "Checks the configured-server Frontend response at 10 req/s against a CI policy threshold; not a deployed SLA.",
         "measured": f"{rt_10_est:.2f} ms (U = {rho_10*100:.1f}%)",
         "threshold": "<= 600.00 ms",
         "status": "PASS" if pass_gate5 else "FAIL",

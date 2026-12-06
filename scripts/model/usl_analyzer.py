@@ -74,6 +74,7 @@ def compute_usl_profile():
       - lambda = 10.0 req/s  (nominal operating arrival rate)
     """
     # Illustrative USL coefficients; no empirical fit is claimed.
+    # ILLUSTRATIVE FIT - NOT MEASURED.
     sigma = 0.0248
     kappa = 0.0031
     model = load_model_parameters()
@@ -115,6 +116,7 @@ def compute_usl_profile():
         "parameters": {
             "sigma_contention": sigma,
             "kappa_coherency": kappa,
+            "coefficient_status": "ILLUSTRATIVE FIT - NOT MEASURED",
             "base_saturation_capacity_rps": base_saturation_rps,
             "frontend_service_demand_s": S0,
             "nominal_arrival_rate_rps": lambda_nom,
@@ -123,7 +125,8 @@ def compute_usl_profile():
         },
         "selected_scenario": {
             "replicas": 3,
-            "usl_efficiency_percent": 93.6,
+            "scenario_status": "MODEL EXTRAPOLATION - NOT MEASURED",
+            "usl_efficiency_percent": efficiencies[2],
             "capacity_expansion_factor": round(capacities[2] / capacities[0], 2),
             "system_latency_ms_at_10rps": system_latencies_ms[2],
             "system_latency_reduction_percent": round(
@@ -142,6 +145,7 @@ def compute_usl_profile():
             }
             for i, n in enumerate(replicas)
         ],
+        "capacity_status": "MODEL EXTRAPOLATION - NOT MEASURED",
     }
 
     out_file = RESULTS_DIR / "usl_parameters.json"
@@ -149,6 +153,7 @@ def compute_usl_profile():
         json.dump(usl_data, f, indent=2)
 
     print(f"Exported USL parameters and scaling sweep to {out_file}")
+    print("ILLUSTRATIVE FIT - NOT MEASURED; capacities are MODEL EXTRAPOLATION - NOT MEASURED.")
 
     # Print summary table for quick verification against report Table 8
     print(

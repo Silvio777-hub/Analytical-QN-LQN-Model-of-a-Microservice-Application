@@ -183,7 +183,7 @@ def build_deck():
     p.space_after = Pt(14)
 
     achievements = [
-        ("🎯 Bottleneck Precision", "Frontend correctly identified as system bottleneck (saturation at λ ≈ 12.5 req/s)."),
+        ("🎯 Bottleneck Precision", "Canonical single-replica Frontend saturation estimate: 52.97 req/s (model estimate, not measured)."),
         ("📊 High Utilization Accuracy", "Mean Absolute Percentage Error (MAPE) of 5.73% for CPU utilization across containers."),
         ("⏱️ E2E Latency Accuracy", "Predicted 405.1 ms vs Measured 423.5 ms (~4.3% error on main user flow)."),
         ("⚡ Lightning Solver Speed", "Analytic MVA solver computes full 11-service network state in < 0.05 seconds."),
@@ -605,7 +605,7 @@ def build_deck():
             "Visit Ratio (Vi): Average number of visits to service i per external arrival: Vi = λi / λ"
         ]),
         ("3. Steady-State MVA Performance Equations", [
-            "Utilization (ρi): ρi = λi · Si = λ · Vi · Si  (Stability condition: ρi < 1.0)",
+            "Per-server utilization (ρi): ρi = λi · Si / ci = λ · Vi · Si / ci  (Stability: ρi < 1.0)",
             "Mean Response Time (Ri): Ri = Si / (1 - ρi)  (Includes intrinsic service time + queueing delay)",
             "Mean Queue Length (Ni): Ni = ρi / (1 - ρi)  (Derived via Little's Law: Ni = λi · Ri)",
             "System Response Time (Rsys): Rsys = ∑ (Vi · Ri) = 405.02 ms"
@@ -706,7 +706,7 @@ def build_deck():
         ("System Throughput (Xsys)", "10.0 req/s"),
         ("End-to-End Latency (Rsys)", "405.02 ms"),
         ("Bottleneck Service", "Frontend (ρ = 0.80)"),
-        ("Max Stable Arrival Rate", "λmax ≈ 12.5 req/s"),
+        ("Max Stable Arrival Rate", "λmax ≈ 52.97 req/s (single-replica model estimate; not measured)"),
         ("Frontend Queue Length", "N0 = 4.0 requests")
     ]
     for title, desc in sys_metrics:
@@ -894,7 +894,7 @@ def build_deck():
 
     insights = [
         ("Overall MAPE", "5.73% (Backend services: just 2.9%)"),
-        ("1. Flow Conservation Law", "Service utilization ρi = λi · Si is a linear property determined by local arrival rates and service demands. It is independent of queueing approximations or variance."),
+        ("1. Flow Conservation Law", "Per-server utilization is ρi = λi · Si / ci. For ci = 1 this reduces to λi · Si."),
         ("2. Robust Capacity Planning", "Because utilization estimates are robust, analytical models provide reliable bottleneck identification and saturation prediction for Kubernetes HPA autoscaling."),
         ("3. Frontend Overhead", "Frontend absolute error (40% vs 58%) stems from unmodeled container runtime overhead (gRPC thread pool, TLS handshakes, network polling).")
     ]
@@ -937,7 +937,7 @@ def build_deck():
     p.font.color.rgb = DARK_BLUE
 
     p2 = tf.add_paragraph()
-    p2.text = "• Frontend Bottleneck: Utilization grows linearly with arrival rate (ρ = λ · 0.08), reaching saturation limit (ρ → 1.0) at λ ≈ 12.5 req/s."
+    p2.text = "• Frontend utilization is ρ = λ · S / c; the canonical single-replica saturation estimate is 52.97 req/s (not measured)."
     p2.font.size = Pt(10.5)
     p2.font.color.rgb = TEXT_DARK
 
@@ -965,7 +965,7 @@ def build_deck():
     p.space_after = Pt(10)
 
     concls = [
-        ("Surgical Bottleneck Identification", "The analytical model correctly identified Frontend as the system bottleneck (saturation at λ ≈ 12.5 req/s)."),
+        ("Surgical Bottleneck Identification", "The canonical model identifies Frontend as the highest-demand centre; 52.97 req/s is its single-replica saturation estimate, not measured capacity."),
         ("High Capacity Planning Accuracy", "Achieved an overall utilization MAPE of 5.73% (2.9% for backend microservices)."),
         ("Systematic Bias Understood", "Backend response time under-prediction is caused by unmodeled inter-container gRPC network latency and serialization overhead."),
         ("Instantaneous Decision Support", "MVA solves the 11-service system in < 0.05 seconds, enabling real-time capacity planning without expensive physical load tests.")
@@ -1021,6 +1021,14 @@ def build_deck():
         p2.space_after = Pt(10)
 
     out_file = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "Analytical_QN_LQN_Model_Final_15_Slides.pptx"))
+    for slide in prs.slides:
+        footer = slide.shapes.add_textbox(Inches(0.25), Inches(7.22), Inches(12.8), Inches(0.2))
+        paragraph = footer.text_frame.paragraphs[0]
+        paragraph.text = (
+            "Local-only, not in GitHub main, not verified by CI. "
+            "Illustrative/model values are not measurements unless explicitly identified."
+        )
+        paragraph.font.size = Pt(7)
     prs.save(out_file)
     print(f"15-Slide Presentation created successfully at: {out_file}")
 

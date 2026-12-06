@@ -35,111 +35,67 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts", "model"))
+from analytics import load_model_parameters
 
-# Canonical service names and baseline demands
-SERVICE_NAMES = [
-    "Frontend", "ProductCatalogService", "CurrencyService", "CartService",
-    "RecommendationService", "AdService", "CheckoutService", "ShippingService",
-    "PaymentService", "EmailService", "Redis"
-]
-
-def _load_canonical_demands():
-    params_file = os.path.join(PROJECT_ROOT, "scripts", "model", "queueing_network_parameters.json")
-    if os.path.exists(params_file):
-        try:
-            with open(params_file, "r", encoding="utf-8") as f:
-                p = json.load(f)
-            st = p.get("service_times")
-            if st and len(st) == len(SERVICE_NAMES):
-                return st
-        except Exception:
-            pass
-    return [
-        0.01888023134953898, 0.00032419567979669636, 0.0016027269503546097,
-        0.035229036199095023, 0.0038279009900990097, 0.019881936708860758,
-        0.03352247983870968, 0.013444778625954201, 0.047942354166666666,
-        0.001292536842105263, 0.002000
-    ]
-
-CANONICAL_DEMANDS = _load_canonical_demands()
-
-VISIT_RATIOS = [
-    1.0000, 0.6369, 0.2771, 0.0399, 0.0898, 0.0218,
-    0.0367, 0.0142, 0.0051, 0.0051, 0.0379
-]
+MODEL = load_model_parameters()
+SERVICE_NAMES = MODEL["service_names"]
+CANONICAL_DEMANDS = MODEL["service_times"].tolist()
+NUM_SERVERS = MODEL["num_servers"]
+VISIT_RATIOS = np.linalg.solve(
+    np.eye(len(SERVICE_NAMES)) - MODEL["routing_matrix"].T,
+    np.eye(len(SERVICE_NAMES))[0],
+).tolist()
 
 
 def load_empirical_variances():
-    """
-    Loads standard deviations and percentiles from service_demands.json
-    or derives realistic empirical C_v ratios.
-    """
+    """Load per-service variance data from the processed trace measurements."""
     demands_path = os.path.join(PROJECT_ROOT, "data", "processed", "service_demands.json")
+    with open(demands_path, "r", encoding="utf-8") as file:
+        raw = json.load(file)
+
     variances = {}
-
-    if os.path.exists(demands_path):
-        try:
-            with open(demands_path, "r", encoding="utf-8") as f:
-                raw = json.load(f)
-                for name in SERVICE_NAMES:
-                    # Match case-insensitively
-                    key = next((k for k in raw if k.lower() == name.lower()), None)
-                    if key and "std_service_time" in raw[key]:
-                        mean_s = raw[key].get("mean_service_time", 0.01)
-                        std_s = raw[key].get("std_service_time", 0.01)
-                        p95_s = raw[key].get("p95_service_time", mean_s * 2)
-                        p99_s = raw[key].get("p99_service_time", mean_s * 4)
-                        cv = (std_s / mean_s) if mean_s > 0 else 1.0
-                        variances[name] = {
-                            "mean_sec": mean_s,
-                            "std_sec": std_s,
-                            "cv": max(0.5, cv),
-                            "p95_sec": p95_s,
-                            "p99_sec": p99_s
-                        }
-        except Exception as e:
-            print(f"Warning reading service_demands.json: {e}")
-
-    # Ensure all services have variance data (realistic microservice C_v defaults)
-    default_cvs = {
-        "Frontend": 4.477,              # High variance due to downstream fan-out aggregation & template rendering
-        "ProductCatalogService": 2.19, # In-memory read, low-medium variance
-        "CurrencyService": 3.72,       # Node.js event loop scheduling variance
-        "CartService": 4.74,           # .NET GC + Redis network hop variance
-        "RecommendationService": 7.13, # Python CPU-bound matrix recommendation calculation
-        "AdService": 1.42,             # Java JVM warm-up / GC variance
-        "CheckoutService": 7.55,       # 6-way gRPC fan-out tail synchronization
-        "ShippingService": 2.59,       # Go goroutine network IO
-        "PaymentService": 2.95,        # Mock latency sleep variance
-        "EmailService": 4.74,          # Python worker processing
-        "Redis": 1.75                  # In-memory single-threaded Redis benchmark variance
-    }
-
     for idx, name in enumerate(SERVICE_NAMES):
-        if name not in variances:
-            cv = default_cvs.get(name, 2.0)
-            s = CANONICAL_DEMANDS[idx]
-            variances[name] = {
-                "mean_sec": s,
-                "std_sec": s * cv,
-                "cv": cv,
-                "p95_sec": s * (1.0 + 1.645 * cv),
-                "p99_sec": s * (1.0 + 2.326 * cv)
-            }
-        else:
-            # Calibrate mean to canonical S_i while preserving empirical C_v
-            cv = variances[name]["cv"]
-            s = CANONICAL_DEMANDS[idx]
-            variances[name]["mean_sec"] = s
-            variances[name]["std_sec"] = s * cv
+        key = next((candidate for candidate in raw if candidate.lower() == name.lower()), None)
+        if key is None:
+            raise ValueError(f"Missing measured variance data for {name} in {demands_path}")
+        values = raw[key]
+        mean_s = float(values["mean_service_time"])
+        std_s = float(values["std_service_time"])
+        if not math.isfinite(mean_s) or mean_s <= 0 or not math.isfinite(std_s) or std_s < 0:
+            raise ValueError(f"Invalid measured mean or standard deviation for {name}")
+
+        cv = std_s / mean_s
+        canonical_s = CANONICAL_DEMANDS[idx]
+        variances[name] = {
+            "mean_sec": canonical_s,
+            "std_sec": canonical_s * cv,
+            "cv": cv,
+            "p95_sec": float(values["p95_service_time"]),
+            "p99_sec": float(values["p99_service_time"]),
+        }
 
     return variances
 
 
-def solve_mg1_network(lam: float, variances: dict):
+def solve_mg1_network(
+    lam: float, variances: dict, num_servers: list[int] | None = None
+):
     """
-    Solves M/G/1 network using Pollaczek-Khinchine formula for each node.
+    Uses a per-server M/G/1 approximation with evenly balanced arrivals.
+
+    Pollaczek-Khinchine is exact for M/G/1. For centres with multiple servers,
+    treating each server as an independent M/G/1 queue is an approximation,
+    not an exact M/G/c solution.
     """
+    if not math.isfinite(lam) or lam <= 0:
+        raise ValueError("arrival rate must be finite and positive")
+    server_counts = NUM_SERVERS if num_servers is None else num_servers
+    if len(server_counts) != len(SERVICE_NAMES) or any(
+        not isinstance(count, int) or count < 1 for count in server_counts
+    ):
+        raise ValueError("num_servers must contain one positive integer per service")
+
     results = []
     total_mm1_ms = 0.0
     total_mg1_ms = 0.0
@@ -150,25 +106,24 @@ def solve_mg1_network(lam: float, variances: dict):
         cv_i = variances[name]["cv"]
 
         lambda_i = lam * v_i
-        rho_i = lambda_i * s_i
+        c_i = server_counts[i]
+        rho_i = lambda_i * s_i / c_i
+        if rho_i >= 1.0:
+            raise ValueError(
+                f"Per-server M/G/1 approximation is saturated at {name}: "
+                f"rho = {rho_i:.4f} >= 1.0"
+            )
 
         # Penalty factor: (1 + Cv^2) / 2
         var_factor = (1.0 + cv_i ** 2) / 2.0
 
-        if rho_i < 0.999:
-            # M/M/1 waiting time: Wq_mm1 = rho * S / (1 - rho)
-            wq_mm1 = (rho_i * s_i) / (1.0 - rho_i)
-            # M/G/1 P-K waiting time: Wq_mg1 = Wq_mm1 * var_factor
-            wq_mg1 = wq_mm1 * var_factor
+        # M/M/1 waiting time for one evenly loaded server.
+        wq_mm1 = (rho_i * s_i) / (1.0 - rho_i)
+        # M/G/1 P-K waiting time for one evenly loaded server.
+        wq_mg1 = wq_mm1 * var_factor
 
-            r_mm1 = s_i + wq_mm1
-            r_mg1 = s_i + wq_mg1
-        else:
-            # Saturated queue ceiling
-            wq_mm1 = (0.999 * s_i) / 0.001
-            wq_mg1 = wq_mm1 * var_factor
-            r_mm1 = s_i + wq_mm1
-            r_mg1 = s_i + wq_mg1
+        r_mm1 = s_i + wq_mm1
+        r_mg1 = s_i + wq_mg1
 
         # Tail latency calculation using Kingman approximation
         # P(Wq > t) ~ rho * exp(-2*(1-rho)*t / (S * (1+Cv^2)))
@@ -195,6 +150,7 @@ def solve_mg1_network(lam: float, variances: dict):
 
         res_node = {
             "service": name,
+            "num_servers": c_i,
             "demand_ms": round(s_i * 1000.0, 2),
             "visit_ratio": round(v_i, 3),
             "cv": round(cv_i, 3),
@@ -235,7 +191,10 @@ def generate_publication_figure(variances: dict, out_path: str):
     ax2 = fig.add_subplot(gs[1])
     ax3 = fig.add_subplot(gs[2])
 
-    lams = np.linspace(0.5, 12.0, 60)
+    frontend_sat = (
+        NUM_SERVERS[0] / (CANONICAL_DEMANDS[0] * VISIT_RATIOS[0])
+    )
+    lams = np.linspace(0.5, frontend_sat * 0.99, 60)
     rt_mm1 = []
     rt_mg1 = []
     p50_sys = []
@@ -258,8 +217,20 @@ def generate_publication_figure(variances: dict, out_path: str):
     # ── Panel 1: M/M/1 vs M/G/1 Mean Curves ──
     ax1.plot(lams, rt_mm1, "b--", linewidth=2.2, label=r"M/M/1 Model ($C_v = 1$)")
     ax1.plot(lams, rt_mg1, "r-", linewidth=2.5, label=r"M/G/1 Pollaczek-Khinchine ($C_v > 1$)")
-    ax1.axhline(y=500.0, color="darkred", linestyle=":", linewidth=1.5, label="500 ms SLA")
-    ax1.axvline(x=12.5, color="gray", linestyle="-.", linewidth=1.2, label=r"$\lambda_{sat} = 12.5$ req/s")
+    ax1.axhline(
+        y=500.0,
+        color="darkred",
+        linestyle=":",
+        linewidth=1.5,
+        label="500 ms policy assumption (not verified)",
+    )
+    ax1.axvline(
+        x=frontend_sat,
+        color="gray",
+        linestyle="-.",
+        linewidth=1.2,
+        label=f"Model saturation (not measured): {frontend_sat:.2f} req/s",
+    )
 
     # Annotate variance gap at nominal load (5 req/s)
     idx_5 = int(np.argmin(np.abs(lams - 5.0)))
@@ -270,20 +241,26 @@ def generate_publication_figure(variances: dict, out_path: str):
                  fontsize=8.5, fontweight="bold",
                  bbox=dict(boxstyle="round,pad=0.25", fc="lightyellow", ec="red", alpha=0.9))
 
-    ax1.set_title("M/M/1 vs. M/G/1 Response Time", fontsize=11, fontweight="bold")
+    ax1.set_title("Per-Server M/G/1 Approximation", fontsize=11, fontweight="bold")
     ax1.set_xlabel("Arrival Rate λ (req/s)", fontsize=10, fontweight="bold")
     ax1.set_ylabel("System Response Time (ms)", fontsize=10, fontweight="bold")
     ax1.set_ylim(0, 1000)
-    ax1.set_xlim(0.5, 12.2)
+    ax1.set_xlim(0.5, frontend_sat * 1.02)
     ax1.grid(True, linestyle="--", alpha=0.3)
     ax1.legend(loc="upper left", fontsize=8.5, frameon=True)
 
     # ── Panel 2: Tail Latency Spectrum ──
     ax2.plot(lams, p50_sys, "g-", linewidth=1.8, label=r"$p_{50}$ (Median)")
     ax2.plot(lams, p90_sys, "orange", linestyle="-", linewidth=2.0, label=r"$p_{90}$ Tail")
-    ax2.plot(lams, p95_sys, "red", linestyle="-", linewidth=2.2, label=r"$p_{95}$ Tail (Empirical SLA)")
+    ax2.plot(lams, p95_sys, "red", linestyle="-", linewidth=2.2, label=r"$p_{95}$ Tail Estimate")
     ax2.plot(lams, p99_sys, "purple", linestyle="--", linewidth=2.2, label=r"$p_{99}$ Worst-Case")
-    ax2.axhline(y=500.0, color="darkred", linestyle=":", linewidth=1.5)
+    ax2.axhline(
+        y=500.0,
+        color="darkred",
+        linestyle=":",
+        linewidth=1.5,
+        label="500 ms policy assumption (not verified)",
+    )
 
     ax2.fill_between(lams, p50_sys, p95_sys, alpha=0.15, color="orange", label="p50-p95 Tail Spread")
 
@@ -291,7 +268,7 @@ def generate_publication_figure(variances: dict, out_path: str):
     ax2.set_xlabel("Arrival Rate λ (req/s)", fontsize=10, fontweight="bold")
     ax2.set_ylabel("Latency (ms)", fontsize=10, fontweight="bold")
     ax2.set_ylim(0, 1800)
-    ax2.set_xlim(0.5, 12.2)
+    ax2.set_xlim(0.5, frontend_sat * 1.02)
     ax2.grid(True, linestyle="--", alpha=0.3)
     ax2.legend(loc="upper left", fontsize=8.5, frameon=True)
 
@@ -332,7 +309,8 @@ def generate_publication_figure(variances: dict, out_path: str):
 
 def main():
     print("=" * 70)
-    print("POLLACZEK-KHINCHINE (M/G/1) VARIANCE & TAIL LATENCY ANALYZER")
+    print("POLLACZEK-KHINCHINE PER-SERVER M/G/1 APPROXIMATION")
+    print("Multi-server centres use balanced-arrival approximation, not exact M/G/c.")
     print("=" * 70)
 
     variances = load_empirical_variances()
@@ -368,6 +346,10 @@ def main():
     with open(out_json, "w", encoding="utf-8") as f:
         json.dump({
             "service_variances": variances,
+            "utilization_method": (
+                "Per-server M/G/1 approximation with evenly balanced arrivals; "
+                "M/G/c is not solved exactly."
+            ),
             "nominal_solution_lambda_5": sol_5,
             "high_load_solution_lambda_10": sol_10
         }, f, indent=2)

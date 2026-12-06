@@ -68,13 +68,14 @@ LIGHT_BG = "#F8FAFC"
 MODEL = load_model_parameters()
 SERVICE_NAMES = MODEL["service_names"]
 SERVICE_TIMES = MODEL["service_times"]
+NUM_SERVERS = np.asarray(MODEL["num_servers"], dtype=float)
 V = np.linalg.solve(
     np.eye(len(SERVICE_NAMES)) - MODEL["routing_matrix"].T,
     np.eye(len(SERVICE_NAMES))[0],
 )
 S0_MS = float(SERVICE_TIMES[0] * 1000)
 LAM_NOM = 10.0
-LAM_SAT = float(1 / np.max(V * SERVICE_TIMES))
+LAM_SAT = float(np.min(NUM_SERVERS / (V * SERVICE_TIMES)))
 
 SHORT_NAMES = {
     "ProductCatalogService": "ProductCatalog",
@@ -402,7 +403,7 @@ def figure4_predictions_vs_measurements(path):
 
 
 # ============================================================
-# Figure 5 — Hockey-Stick Knee & 500 ms SLA
+# Figure 5 — Hockey-Stick Knee & 500 ms policy assumption
 # ============================================================
 def figure5_hockey_stick(path):
     """Plot the weighted QN response estimate and its modeled 500 ms crossing."""
@@ -412,15 +413,21 @@ def figure5_hockey_stick(path):
 
     fig, ax = plt.subplots(figsize=(9, 5.5))
     ax.plot(rates, lat, color=BLUE, lw=2.5, label=r"System Latency $R(\lambda_0)$")
-    ax.axhline(500.0, color=RED, linestyle="--", lw=2, label="500 ms SLA Boundary")
+    ax.axhline(
+        500.0,
+        color=RED,
+        linestyle="--",
+        lw=2,
+        label="500 ms policy assumption (not verified)",
+    )
     ax.axvline(sla_breach, color=RED, linestyle=":", lw=1.5, alpha=0.8,
-               label=f"SLA Breach @ {sla_breach:.1f} req/s")
+               label=f"Modeled crossing of assumed limit @ {sla_breach:.1f} req/s")
     ax.axvline(LAM_SAT, color=GRAY, linestyle=":", lw=1.5,
                label=fr"Model saturation $\lambda_{{sat}}$ = {LAM_SAT:.2f} req/s")
 
-    # Annotate SLA breach
+    # Annotate the modeled crossing of the assumed policy limit.
     ax.annotate(
-        f"SLA Breach\n{sla_breach:.1f} req/s",
+        f"Modeled crossing\n{sla_breach:.1f} req/s",
         xy=(sla_breach, 500), xytext=(sla_breach - 4.5, 600),
         arrowprops=dict(arrowstyle="->", color=RED, lw=1.5),
         color=RED, fontweight="bold", fontsize=9,
@@ -429,7 +436,7 @@ def figure5_hockey_stick(path):
 
     ax.set_xlabel(r"Workload Arrival Rate $\lambda_0$ (req/s)")
     ax.set_ylabel(r"Weighted QN response estimate $R_{sys}$ (ms)")
-    ax.set_title("Figure 5: Modeled QN Response and 500 ms Threshold")
+    ax.set_title("Figure 5: Modeled QN Response and Unverified 500 ms Policy Limit")
     ax.set_ylim(0, 700)
     ax.set_xlim(0, min(LAM_SAT, sla_breach * 1.05))
     ax.legend(loc="upper left")
@@ -460,9 +467,11 @@ def figure6_multi_replica_scaling(path):
     ax1.set_ylim(0, max(latencies) * 1.25)
 
     ax2 = ax1.twinx()
-    ax2.set_ylabel(r"USL Scaling Efficiency $\eta(c)$ (%)", color=GREEN)
+    ax2.set_ylabel(
+        r"Illustrative USL efficiency $\eta(c)$ (not measured) (%)", color=GREEN
+    )
     line2 = ax2.plot(replicas, efficiency, marker="s", linestyle="--", color=GREEN,
-                     lw=2, markersize=8, label="USL Efficiency (%)")
+                     lw=2, markersize=8, label="USL efficiency (illustrative, not measured)")
     ax2.tick_params(axis="y", labelcolor=GREEN)
     ax2.set_ylim(50, 110)
 
@@ -478,7 +487,9 @@ def figure6_multi_replica_scaling(path):
     lines  = line1 + line2
     labels = [l.get_label() for l in lines]
     ax1.legend(lines, labels, loc="upper right")
-    ax1.set_title("Figure 6: System Response Time Under Multi-Replica Frontend Scaling (c = 1 to 6)")
+    ax1.set_title(
+        "Figure 6: Modeled Latency and Illustrative USL Scenario (not measured)"
+    )
     plt.tight_layout()
     plt.savefig(path)
     plt.close()
@@ -540,8 +551,8 @@ def figure8_utilisation_vs_arrival(path):
 
     # Show label only for top 3 services
     label_set = {"Frontend", "ProductCatalog", "Checkout"}
-    for name, V, S_ms, _, _ in SERVICES:
-        rho = lam * V * S_ms / 1000.0 * 100.0   # rho_i * 100
+    for index, (name, V_i, S_ms, _, _) in enumerate(SERVICES):
+        rho = lam * V_i * S_ms / 1000.0 / NUM_SERVERS[index] * 100.0
         ax.plot(lam, rho, color=SERVICE_COLORS[name],
                 linewidth=2.0 if name == "Frontend" else 1.2,
                 label=name if name in label_set else "_nolegend_")
@@ -550,8 +561,8 @@ def figure8_utilisation_vs_arrival(path):
                label=f"Saturation @ {LAM_SAT:.2f} req/s")
     ax.axhline(100, color="black", linestyle=":", linewidth=1)
     ax.set_xlabel(r"Arrival Rate $\lambda_0$ (req/s)")
-    ax.set_ylabel("CPU Utilisation (%)")
-    ax.set_title("Figure 8: Service-Centre Utilisation vs. Arrival Rate")
+    ax.set_ylabel("Per-server CPU Utilisation (%)")
+    ax.set_title("Figure 8: Per-server Utilisation vs. Arrival Rate")
     ax.set_ylim(0, 110)
     ax.legend(loc="upper left", ncol=2)
     plt.tight_layout()
@@ -578,7 +589,13 @@ def figure9_system_response_time(path):
             label=r"$R_{sys}$ (visit-weighted QN estimate)")
     ax.plot(r_valid, R_fe, color=CB["orange"], lw=1.5, linestyle="--",
             label="$R_{{Frontend}}$ (M/M/1 only)")
-    ax.axhline(500, color=RED, linestyle="--", lw=1.5, label="500 ms SLA")
+    ax.axhline(
+        500,
+        color=RED,
+        linestyle="--",
+        lw=1.5,
+        label="500 ms policy assumption (not verified)",
+    )
     ax.scatter([LAM_NOM], [_system_rt_ms(LAM_NOM)], color=RED, s=80, zorder=6,
                label=f"Operating point: λ={LAM_NOM:g} → {_system_rt_ms(LAM_NOM):.1f} ms")
     ax.set_xlabel(r"Arrival Rate $\lambda_0$ (req/s)")

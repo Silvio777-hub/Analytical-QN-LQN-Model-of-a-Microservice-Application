@@ -3,44 +3,34 @@ recompute_aggregates.py
 Recomputes:
 1. Routing matrix inversion (I - P^T) * lambda = lambda_ext -> visit ratios V_i
 2. Demands D_i = V_i * S_i
-3. Saturation ceiling lambda_sat = 1 / max(D_i)
-4. M/M/1 response times at lambda_0 = 10 req/s: R_i = S_i / (1 - rho_i)
+3. Saturation ceiling lambda_sat = min(c_i / D_i)
+4. M/M/c response times at lambda_0 = 10 req/s using Erlang-C
 5. End-to-end response time R_sys = sum(V_i * R_i)
-6. Sensitivity derivatives dR_sys/dS_i = V_i / (1 - rho_i)^2
+6. Sensitivity derivatives by finite differences of the configured M/M/c model
 7. Sensitivity ROI shares = (dR/dS_i) / sum(dR/dS_j) * 100%
 8. Multi-tier validation: WMAPE, R^2, MAE, RMSE from multitier_empirical_measurements.csv
 9. USL capacity model fit: X(N) = N * X_1 / (1 + sigma*(N-1) + kappa*N*(N-1))
 10. M/M/c Erlang-C delay and residence time for c=1..10
 """
-import sys, io, json, csv
+import sys, io, json, csv, math, os
+from pathlib import Path
 import numpy as np
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+sys.path.insert(0, str(Path(__file__).resolve().parent / "model"))
+from analytics import load_model_parameters
 
-with open("data/raw/trace_data_20261008_175826.json") as f:
-    raw = json.load(f)
-
-# Service demands
-demands_raw = raw["service_demands"]
-svcs = sorted(list(demands_raw.keys()))
-print(f"Loaded {len(svcs)} microservices from raw data.")
-
-# P-matrix
-routing = raw["routing_probabilities"]
-svc_idx = {s: i for i, s in enumerate(svcs)}
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+os.chdir(PROJECT_ROOT)
+parameters = load_model_parameters()
+svcs = parameters["service_names"]
 K = len(svcs)
-P = np.zeros((K, K))
-for parent, children in routing.items():
-    if parent in svc_idx:
-        p_i = svc_idx[parent]
-        for ch, prob in children.items():
-            if ch in svc_idx:
-                p_j = svc_idx[ch]
-                P[p_i, p_j] = prob
+P = parameters["routing_matrix"]
+print(f"Loaded {len(svcs)} canonical service centres.")
 
 # External arrival: lambda_0 entering Frontend
 lambda_ext = np.zeros(K)
-frontend_idx = svc_idx["Frontend"]
+frontend_idx = svcs.index("Frontend")
 lambda_ext[frontend_idx] = 10.0 # 10 req/s
 
 I = np.eye(K)
@@ -48,17 +38,56 @@ A = (I - P.T)
 lambda_vec = np.linalg.solve(A, lambda_ext)
 V = lambda_vec / 10.0 # visit ratios
 
-S = np.array([demands_raw[s]["mean_service_time"] for s in svcs])
+S = parameters["service_times"]
 D = V * S # total demand per transaction (seconds)
 
-rho = lambda_vec * S
-R_i = S / (1.0 - rho)
+configured_servers = dict(zip(parameters["service_names"], parameters["num_servers"]))
+missing_services = [service for service in svcs if service not in configured_servers]
+if missing_services:
+    raise ValueError(f"Missing configured server counts for services: {missing_services}")
+num_servers = np.array([configured_servers[service] for service in svcs], dtype=int)
+rho = lambda_vec * S / num_servers
+
+def mean_response_time(service_time, offered_load, servers):
+    per_server_utilization = offered_load / servers
+    if per_server_utilization >= 1.0:
+        return float("inf")
+    if servers == 1:
+        return service_time / (1.0 - per_server_utilization)
+    sum_terms = sum(offered_load**k / math.factorial(k) for k in range(servers))
+    queue_term = (
+        offered_load**servers
+        / math.factorial(servers)
+        / (1.0 - per_server_utilization)
+    )
+    probability_queue = queue_term / (sum_terms + queue_term)
+    mean_wait = probability_queue * service_time / (
+        servers * (1.0 - per_server_utilization)
+    )
+    return service_time + mean_wait
+
+def response_times(service_times):
+    return np.array([
+        mean_response_time(service_times[i], lambda_vec[i] * service_times[i], num_servers[i])
+        for i in range(K)
+    ])
+
+R_i = response_times(S)
 R_sys = np.sum(V * R_i) * 1000.0 # ms
 
-dRdS = V / ((1.0 - rho) ** 2)
+dRdS = np.zeros(K)
+for i, service_time in enumerate(S):
+    delta = max(service_time * 1e-6, 1e-12)
+    service_times_plus = S.copy()
+    service_times_minus = S.copy()
+    service_times_plus[i] += delta
+    service_times_minus[i] -= delta
+    response_plus = np.sum(V * response_times(service_times_plus))
+    response_minus = np.sum(V * response_times(service_times_minus))
+    dRdS[i] = (response_plus - response_minus) / (2.0 * delta)
 ROI = (dRdS / np.sum(dRdS)) * 100.0
 
-lambda_sat = 1.0 / np.max(D)
+lambda_sat = float(np.min(num_servers / D))
 
 print("\n--- RECOMPUTED QUEUEING NETWORK METRICS @ 10 req/s ---")
 for i, s in enumerate(svcs):
