@@ -1,5 +1,12 @@
 import os
 import argparse
+import csv
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "model"))
+from analytics import load_model_parameters, solve_model
 
 # Minimalist style helper
 def apply_minimalist_style():
@@ -40,67 +47,37 @@ import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 
-SERVICES = [
-    "Frontend",
-    "ProductCatalog",
-    "Currency",
-    "Cart",
-    "Recommendation",
-    "Ad",
-    "Checkout",
-    "Shipping",
-    "Payment",
-    "Email",
-    "Redis",
-]
-
-# Predicted response times (ms) at λ = 10.0 (from MVA solver output)
-PRED_RT = np.array(
-    [400.00, 5.09, 3.02, 4.02, 8.05, 6.02, 15.09, 4.01, 10.01, 12.01, 2.01]
+MODEL = load_model_parameters()
+SERVICE_ALIASES = {
+    "ProductCatalogService": "ProductCatalog",
+    "CurrencyService": "Currency",
+    "CartService": "Cart",
+    "RecommendationService": "Recommendation",
+    "AdService": "Ad",
+    "CheckoutService": "Checkout",
+    "ShippingService": "Shipping",
+    "PaymentService": "Payment",
+    "EmailService": "Email",
+    "Redis": "Redis",
+}
+SERVICES = [SERVICE_ALIASES.get(name, name) for name in MODEL["service_names"]]
+S = MODEL["service_times"]
+V = np.linalg.solve(
+    np.eye(len(SERVICES)) - MODEL["routing_matrix"].T,
+    np.eye(len(SERVICES))[0],
 )
+MEASUREMENTS_PATH = PROJECT_ROOT / "data" / "processed" / "empirical_measurements.csv"
+with open(MEASUREMENTS_PATH, newline="", encoding="utf-8") as file:
+    measurement_rows = list(csv.DictReader(file))
+measured_by_service = {row["service"]: row for row in measurement_rows}
+MEAS_RT = np.array([
+    float(measured_by_service[name]["mean_response_time_s"]) * 1000
+    for name in MODEL["service_names"]
+])
+COMPARISON_RATE = 5.0
+PRED_RT = solve_model(MODEL, COMPARISON_RATE).mean_response_times * 1000
 
-# Measured response times (ms) - simulated to mirror the original report's ~3% error margin
-MEAS_RT = np.array(
-    [415.00, 8.20, 5.10, 6.80, 12.40, 9.10, 22.50, 7.20, 14.30, 18.00, 3.50]
-)
-
-V = np.array(
-    [
-        1.000,
-        0.370,
-        0.184,
-        0.150,
-        0.080,
-        0.050,
-        0.040,
-        0.048,
-        0.012,
-        0.008,
-        0.150,
-    ]
-)
-
-# NEW S_i from queueing_network_parameters.json to support λ=10.0
-# (Since Frontend S_i was updated to 0.08 to prevent instability at 10.0)
-S = np.array(
-    [
-        0.080,
-        0.005,
-        0.003,
-        0.004,
-        0.008,
-        0.006,
-        0.015,
-        0.004,
-        0.010,
-        0.012,
-        0.002,
-    ]
-)
-
-OUTPUT_DIR = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "results", "figures")
-)
+OUTPUT_DIR = str(PROJECT_ROOT / "results" / "figures")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 plt.rcParams.update(
@@ -169,7 +146,7 @@ def fig_7_1():
     ax.set_xlabel("Service Centre")
     ax.set_ylabel("Mean Response Time (ms)")
     ax.set_title(
-        "Figure 7.1: Predicted vs. Measured Response Times ($\\lambda = 10.0$ req/s)",
+        f"Per-Service QN Estimates vs. Observations ($\\lambda_0 = {COMPARISON_RATE:g}$ req/s)",
         fontweight="bold",
     )
     ax.set_xticks(x)
@@ -177,7 +154,7 @@ def fig_7_1():
     ax.legend(loc="upper right", framealpha=0.9)
     ax.set_ylim(0, max(MEAS_RT) * 1.15)
 
-    path = os.path.join(OUTPUT_DIR, "fig_7_1_predicted_vs_measured_10.png")
+    path = os.path.join(OUTPUT_DIR, "fig_7_1_predicted_vs_measured_5.png")
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
@@ -200,19 +177,20 @@ def fig_7_2():
         ax=ax,
     )
     ax.set_title(
-        "Figure 7.2: Per-Service Prediction Error Heatmap ($\\lambda = 10.0$ req/s)",
+        f"Per-Service Model Error at Baseline ($\\lambda_0 = {COMPARISON_RATE:g}$ req/s)",
         fontweight="bold",
         pad=12,
     )
     ax.set_xticklabels(SERVICES, rotation=40, ha="right")
-    path = os.path.join(OUTPUT_DIR, "fig_7_2_error_heatmap_10.png")
+    path = os.path.join(OUTPUT_DIR, "fig_7_2_error_heatmap_5.png")
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
 
 
 def fig_7_3():
-    lambdas = np.linspace(1, 12, 200)
+    saturation_rate = 1.0 / np.max(V * S)
+    lambdas = np.linspace(0, saturation_rate * 0.99, 200)
     fig, ax = plt.subplots(figsize=(12, 6.5))
     colors = plt.cm.tab10(np.linspace(0, 1, 10))
     colors = np.vstack([colors, [[0.5, 0.0, 0.5, 1.0]]])
@@ -235,7 +213,7 @@ def fig_7_3():
         alpha=0.8,
         label="Saturation ($\\rho = 1.0$)",
     )
-    lambda_max = 1.0 / (V[0] * S[0])
+    lambda_max = saturation_rate
     ax.axvline(x=lambda_max, color="gray", linestyle=":", linewidth=1, alpha=0.6)
     ax.annotate(
         f"$\\lambda_{{max}}$ = {lambda_max:.1f}",
@@ -253,16 +231,17 @@ def fig_7_3():
         fontweight="bold",
     )
     ax.set_ylim(0, 1.1)
-    ax.set_xlim(1, 13)
+    ax.set_xlim(0, saturation_rate * 1.03)
     ax.legend(loc="upper left", ncol=2, fontsize=8.5, framealpha=0.9)
-    path = os.path.join(OUTPUT_DIR, "fig_7_3_utilization_sweep_10.png")
+    path = os.path.join(OUTPUT_DIR, "fig_7_3_utilization_sweep.png")
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
 
 
 def fig_7_4():
-    lambdas = np.linspace(1, 12.4, 300)
+    saturation_rate = 1.0 / np.max(V * S)
+    lambdas = np.linspace(0.1, saturation_rate * 0.99, 300)
     Rsys = np.full_like(lambdas, np.nan)
     for idx, lam in enumerate(lambdas):
         rho = lam * V * S
@@ -281,8 +260,7 @@ def fig_7_4():
         label="$R_{sys}$ (M/M/1 upper bound)",
     )
 
-    rho_10 = 10.0 * V * S
-    Rsys_10 = np.sum(V * (S / (1 - rho_10))) * 1000
+    Rsys_10 = solve_model(MODEL, 10.0).system_response_time * 1000
     ax.plot(
         10.0,
         Rsys_10,
@@ -290,10 +268,10 @@ def fig_7_4():
         color=ORANGE,
         markersize=10,
         zorder=5,
-        label="Operating point ($\\lambda=10.0$, $R_{sys}=405.0$ ms)",
+        label=f"Operating point ($\\lambda_0=10$, $R_{{sys}}={Rsys_10:.2f}$ ms)",
     )
 
-    lambda_max = 1.0 / (V[0] * S[0])
+    lambda_max = saturation_rate
     ax.axvline(
         x=lambda_max,
         color=RED_DASH,
@@ -304,9 +282,9 @@ def fig_7_4():
     )
 
     ax.set_xlabel("External Arrival Rate $\\lambda$ (req/s)")
-    ax.set_ylabel("Mean System Response Time $R_{sys}$ (ms)")
+    ax.set_ylabel("Visit-weighted QN response estimate $R_{sys}$ (ms)")
     ax.set_title(
-        "Figure 9: End-to-End Response Time vs. Arrival Rate (Pure M/M/1 Upper Bound)",
+        "Weighted QN Response Estimate vs. Arrival Rate",
         fontweight="bold",
     )
     ax.legend(loc="upper left", framealpha=0.9)

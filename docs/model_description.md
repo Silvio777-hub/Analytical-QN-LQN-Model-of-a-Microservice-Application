@@ -53,38 +53,43 @@ graph TD
 
 ### 3.2 Service Centres
 
-Each microservice is modelled as an independent M/M/1 queue:
+Each configured service centre is modelled as an M/M/1 queue. The canonical
+values below are loaded from
+[`scripts/model/queueing_network_parameters.json`](../scripts/model/queueing_network_parameters.json);
+that file is the source of truth for the solver.
 
-| Index | Service Centre          | Service Time S_i (ms) | Description                         |
-|-------|------------------------|-----------------------|-------------------------------------|
-| 0     | Frontend               | 80.0                  | HTTP server, fan-out to backends    |
-| 1     | ProductCatalogService  | 5.0                   | Product data lookup                 |
-| 2     | CurrencyService        | 3.0                   | Currency conversion                 |
-| 3     | CartService            | 4.0                   | Shopping cart (Redis-backed)        |
-| 4     | RecommendationService  | 7.5                   | Product recommendations             |
-| 5     | AdService              | 5.8                   | Context-based advertisements        |
-| 6     | CheckoutService        | 14.5                  | Checkout orchestration              |
-| 7     | ShippingService        | 3.8                   | Shipping cost calculation           |
-| 8     | PaymentService         | 9.5                   | Credit card charge (mock)           |
-| 9     | EmailService           | 11.5                  | Confirmation email (mock)           |
-| 10    | Redis                  | 2.0                   | In-memory key-value store           |
+| Index | Service Centre | Service Time S_i (ms) | Provenance |
+|---:|---|---:|---|
+| 0 | Frontend | 18.880 | Trace-derived model input |
+| 1 | ProductCatalogService | 0.324 | Trace-derived model input |
+| 2 | CurrencyService | 1.603 | Trace-derived model input |
+| 3 | CartService | 35.229 | Trace-derived model input |
+| 4 | RecommendationService | 3.828 | Trace-derived model input |
+| 5 | AdService | 19.882 | Trace-derived model input |
+| 6 | CheckoutService | 33.522 | Trace-derived model input |
+| 7 | ShippingService | 13.445 | Trace-derived model input |
+| 8 | PaymentService | 47.942 | Trace-derived model input |
+| 9 | EmailService | 1.293 | Trace-derived model input |
+| 10 | Redis | 2.000 | Configured/default baseline; not trace-measured |
 
-> **Note:** Service times are empirically measured via Jaeger distributed tracing (see `data/processed/service_times.json`). These are the mean intrinsic processing times — queueing delays are **not** included here; they are computed by the MVA solver.
+These are configured mean service-time inputs, not queueing-inclusive response
+times. The Redis value is a baseline rather than an empirical trace estimate.
 
 ### 3.3 Routing Matrix
 
 The routing matrix **P** defines the probability of a request transitioning
-from service centre *i* to service centre *j* after completing service at *i*.
-The complement (1 − Σⱼ P[i][j]) represents the probability of exiting the system.
+from centre *i* to centre *j* after service. Non-zero transitions in the
+canonical matrix are:
 
-| From \ To      | Frontend | ProdCat | Currency | Cart | Recommend | Ad   | Checkout | Shipping | Payment | Email | Redis |
-|----------------|----------|---------|----------|------|-----------|------|----------|----------|---------|-------|-------|
-| Frontend       | -        | 0.30    | 0.18     | 0.13 | 0.08      | 0.05 | 0.04     | 0.04     | -       | -     | -     |
-| CartService    | -        | -       | -        | -    | -         | -    | -        | -        | -       | -     | 0.95  |
-| Recommend.     | -        | 0.80    | -        | -    | -         | -    | -        | -        | -       | -     | -     |
-| Checkout       | -        | 0.13    | 0.13     | 0.13 | -         | -    | -        | 0.13     | 0.18    | 0.13  | -     |
+| From | To and probability |
+|---|---|
+| Frontend | ProductCatalogService 0.5337; CurrencyService 0.2742; CartService 0.0348; RecommendationService 0.0898; AdService 0.0218; CheckoutService 0.0367; ShippingService 0.0091 |
+| CartService | Redis 0.95 |
+| RecommendationService | ProductCatalogService 1.0 |
+| CheckoutService | ProductCatalogService 0.3658; CurrencyService 0.08; CartService 0.1391; ShippingService 0.1391; PaymentService 0.1384; EmailService 0.1377 |
 
-All other transitions are zero (services respond without further routing).
+All other transitions are zero. Rows summing to one indicate those requests
+continue to another centre; rows summing below one also allow system exit.
 
 ### 3.4 External Arrivals
 

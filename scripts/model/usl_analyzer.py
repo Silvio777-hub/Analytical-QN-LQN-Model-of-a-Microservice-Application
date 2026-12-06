@@ -16,6 +16,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+from analytics import load_model_parameters, solve_model
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 RESULTS_DIR = PROJECT_ROOT / "results"
@@ -65,26 +66,24 @@ def mmc_response_time(S: float, lam: float, c: int) -> float:
 def compute_usl_profile():
     """Compute and export the USL scaling profile for the Frontend bottleneck.
 
-    Parameters taken directly from the project report (Table 3 / Table 8):
-      - sigma = 0.0248  (2.48% serialisation contention — Kubernetes iptables routing)
-      - kappa = 0.0031  (0.31% coherency crosstalk — network overlay hops)
-      - X1    = 12.50 req/s  (single-pod saturation capacity: 1 / S0 = 1 / 0.080)
-      - S0    = 0.080 s      (Frontend exclusive CPU service demand)
+    Frontend service time and nominal weighted latency are loaded from the
+    canonical queueing-network data. USL sigma and kappa are illustrative
+    coefficients and are not fitted to the checked-in multi-tier run.
+      - X1    = 1 / S0       (single-pod saturation capacity)
+      - S0    = canonical Frontend exclusive CPU service demand
       - lambda = 10.0 req/s  (nominal operating arrival rate)
-
-    Backend response-time contribution is Sigma(V_i * R_i) for all non-Frontend
-    services at lambda_0 = 10 req/s, computed by the MVA solver:
-      backend_ms = 5.019 ms
     """
-    np.random.seed(42)  # reproducibility — ensures deterministic output
-
-    # ── Model parameters (report Table 5 / Table 8 / Table 12) ───────────
-    sigma = 0.0248           # Amdahl serialisation coefficient
-    kappa = 0.0031           # Coherency crosstalk coefficient
-    S0 = 0.01888             # Frontend exclusive CPU service demand (18.88 ms)
-    base_saturation_rps = round(1.0 / S0, 2)  # Single-pod saturation capacity: 52.97 req/s
+    # Illustrative USL coefficients; no empirical fit is claimed.
+    sigma = 0.0248
+    kappa = 0.0031
+    model = load_model_parameters()
+    S0 = float(model["service_times"][0])
+    base_saturation_rps = 1.0 / S0
     lambda_nom = 10.0        # Nominal operating arrival rate (req/s)
-    backend_ms = 4.62        # Backend Sigma(V_i * R_i) at 10 req/s (ms)
+    baseline = solve_model(model, lambda_nom)
+    backend_ms = float(
+        np.sum(baseline.mean_response_times[1:] * baseline.visit_ratios[1:]) * 1000
+    )
 
     replicas = list(range(1, 11))
     capacities = []
@@ -100,9 +99,8 @@ def compute_usl_profile():
         # USL scaling efficiency (%)
         eff = (1.0 / denom) * 100.0
 
-        # M/M/c mean Frontend response time at nominal load via Erlang-C
-        fe_rt_s = mmc_response_time(S0, lambda_nom, n)
-        e2e_ms = fe_rt_s * 1000.0 + backend_ms
+        # Solve the full model with only the Frontend replicated.
+        e2e_ms = solve_model(model, lambda_nom, n).system_response_time * 1000.0
 
         capacities.append(round(sat_capacity, 2))
         efficiencies.append(round(eff, 1))
@@ -123,12 +121,14 @@ def compute_usl_profile():
             "backend_contribution_ms": backend_ms,
             "optimal_replica_limit_N_star": n_opt,
         },
-        "sweet_spot_recommendation": {
-            "optimal_replicas": 3,
+        "selected_scenario": {
+            "replicas": 3,
             "usl_efficiency_percent": 93.6,
-            "capacity_expansion_factor": 2.82,
-            "system_latency_ms_at_10rps": 86.9,
-            "system_latency_reduction_percent": 78.5,
+            "capacity_expansion_factor": round(capacities[2] / capacities[0], 2),
+            "system_latency_ms_at_10rps": system_latencies_ms[2],
+            "system_latency_reduction_percent": round(
+                (1 - system_latencies_ms[2] / system_latencies_ms[0]) * 100, 1
+            ),
         },
         "scaling_sweep": [
             {

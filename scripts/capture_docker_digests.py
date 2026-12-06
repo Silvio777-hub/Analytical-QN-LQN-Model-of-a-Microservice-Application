@@ -1,38 +1,55 @@
-"""
-capture_docker_digests.py
-Queries docker inspect for all running containers in the deployment
-and writes deployment/docker_container_digests.json with exact RepoDigests and Image IDs.
-"""
-import subprocess, json
+"""Capture immutable image identities for the running compose deployment."""
+
+import json
+import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
-BASE = Path(r"c:\Users\7172981\Downloads\Analytical QNLQN Model of a Microservice Application - Oct")
 
-# Get running containers
-res = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True)
-container_names = [line.strip() for line in res.stdout.strip().split("\n") if line.strip()]
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+COMPOSE_FILE = PROJECT_ROOT / "deployment" / "docker-compose.yaml"
+OUTPUT_FILE = PROJECT_ROOT / "deployment" / "docker_container_digests.json"
 
-digests = {}
-for name in container_names:
-    cmd = ["docker", "inspect", "--format", "{{json .Image}} | {{json .Config.Image}} | {{json .RepoDigests}}", name]
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    out_parts = [p.strip() for p in r.stdout.strip().split(" | ")]
-    img_id = out_parts[0] if len(out_parts) > 0 else ""
-    cfg_img = out_parts[1] if len(out_parts) > 1 else ""
-    repo_digests = out_parts[2] if len(out_parts) > 2 else ""
-    try:
-        repo_digests_list = json.loads(repo_digests)
-    except:
-        repo_digests_list = repo_digests
 
-    digests[name] = {
-        "configured_image": cfg_img.strip('"'),
-        "image_id": img_id.strip('"'),
-        "repo_digests": repo_digests_list
+def main():
+    result = subprocess.run(
+        ["docker", "compose", "-f", str(COMPOSE_FILE), "ps", "-q"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    container_ids = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    if not container_ids:
+        raise RuntimeError("No running compose containers; digest evidence was not written")
+
+    inspected = subprocess.run(
+        ["docker", "inspect", *container_ids],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    containers = {}
+    for container in json.loads(inspected.stdout):
+        image_id = container.get("Image")
+        configured_image = container.get("Config", {}).get("Image")
+        repo_digests = container.get("RepoDigests") or []
+        name = container.get("Name", "").lstrip("/")
+        if not image_id or not configured_image or not repo_digests:
+            raise RuntimeError(f"Container {name or '<unknown>'} has incomplete image identity")
+        containers[name] = {
+            "configured_image": configured_image,
+            "image_id": image_id,
+            "repo_digests": repo_digests,
+        }
+
+    evidence = {
+        "captured_at_utc": datetime.now(timezone.utc).isoformat(),
+        "compose_file": str(COMPOSE_FILE.relative_to(PROJECT_ROOT)),
+        "containers": containers,
     }
+    OUTPUT_FILE.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+    print(f"Captured image digests for {len(containers)} containers in {OUTPUT_FILE}")
 
-out_file = BASE / "deployment/docker_container_digests.json"
-with open(out_file, "w", encoding="utf-8") as f:
-    json.dump(digests, f, indent=2)
 
-print(f"Saved digests for {len(digests)} containers to {out_file}")
+if __name__ == "__main__":
+    main()

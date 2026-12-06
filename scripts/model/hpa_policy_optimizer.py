@@ -1,14 +1,7 @@
-"""
-hpa_policy_optimizer.py
-=======================
-Derives mathematically optimal Kubernetes Horizontal Pod Autoscaler (HPA) policies
-and cloud infrastructure cost-capacity curves using Queueing Network theory.
+"""Estimate a Frontend HPA threshold and replica cost-capacity scenarios.
 
-Solves:
-  1. Optimal HPA CPU Target Utilization (U_target) to guarantee SLA <= 500ms
-     accounting for pod cold-start spin-up latency (T_spin ~ 30s).
-  2. Multi-replica capacity frontiers for c in {1, 2, 3, 4, 5}.
-  3. Cost-efficiency Pareto analysis across replica configurations.
+The policy uses the selected response-time targets and an explicit 2% utilization
+margin. It is an analytical estimate, not a deployed or cold-start-tested HPA.
 
 Outputs:
   - data/processed/hpa_scaling_policy.json
@@ -25,14 +18,16 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts", "model"))
+from analytics import load_model_parameters
 
-# Canonical architectural parameters (matching report Table 5, Table 12, Table 14)
-S_0_SEC = 0.01888  # 18.88 ms frontend exclusive CPU service demand
-LAMBDA_SAT_SINGLE = 1.0 / S_0_SEC  # 52.97 req/s single-replica saturation ceiling
-SLA_RT_MS = 125.0  # Hard SLA limit
-SLA_TARGET_MS = 56.65  # Operational target yields rho* = 1 - 18.88/56.65 = 66.7%
+MODEL = load_model_parameters()
+S_0_SEC = float(MODEL["service_times"][0])
+LAMBDA_SAT_SINGLE = 1.0 / S_0_SEC
+SLA_RT_MS = 500.0
+SLA_TARGET_MS = 250.0
 
-# Cloud pricing parameters (GCP / AWS standard microservice pricing)
+# Illustrative cloud pricing assumptions; these are not a provider quote.
 COST_PER_VCPU_HR = 0.0445
 COST_PER_GB_HR = 0.0059
 HOURS_PER_MONTH = 730.0
@@ -41,19 +36,14 @@ POD_MEM_GB_REQ = 0.512
 CLUSTER_OVERHEAD_MONTHLY = 75.00  # Control plane + Jaeger + Prometheus + cAdvisor
 
 
-def derive_optimal_hpa_threshold():
-    """
-    Derives maximum safe CPU utilization target before queue collapse.
-    R = S_0 / (1 - rho) <= SLA_TARGET
-    rho <= 1 - (S_0 / SLA_TARGET)
-    """
-    # For SLA_TARGET = 250 ms:
+def derive_hpa_policy():
+    """Derive Frontend-centre utilization limits from the selected RT targets."""
+    # M/M/1 response-time thresholds; the margin is a policy choice, not a
+    # modeled pod-startup or burst-absorption guarantee.
     max_rho_target = 1.0 - (S_0_SEC / (SLA_TARGET_MS / 1000.0))
     # For hard SLA = 500 ms:
     max_rho_hard = 1.0 - (S_0_SEC / (SLA_RT_MS / 1000.0))
 
-    # Trigger threshold must allow 30s traffic surge headroom at 10% growth rate:
-    # U_hpa = max_rho_target * 0.95
     u_hpa_recommended = round(max_rho_target * 0.98, 3)
 
     return {
@@ -109,7 +99,7 @@ def generate_optimization_figure(replica_configs, hpa_policy, out_path):
     ax1.axhline(y=SLA_RT_MS, color="r", linestyle="--", linewidth=1.8, label=f"Hard SLA Limit ({SLA_RT_MS:.0f} ms)")
     ax1.axhline(y=SLA_TARGET_MS, color="g", linestyle=":", linewidth=1.8, label=f"Operational Target ({SLA_TARGET_MS:.0f} ms)")
     ax1.axvline(x=hpa_policy["recommended_hpa_cpu_percent"], color="purple", linestyle="-.", linewidth=2,
-                label=f"Recommended HPA Trigger ({hpa_policy['recommended_hpa_cpu_percent']:.0f}% CPU)")
+                label=f"Recommended HPA Trigger ({hpa_policy['recommended_hpa_cpu_percent']:.1f}% CPU)")
 
     ax1.scatter([hpa_policy["recommended_hpa_cpu_percent"]],
                 [(S_0_SEC / (1.0 - hpa_policy["recommended_hpa_cpu_percent"]/100.0)) * 1000.0],
@@ -145,8 +135,8 @@ def generate_optimization_figure(replica_configs, hpa_policy, out_path):
     line = ax2_twin.plot(reps, costs, color=color2, marker="o", linewidth=2.5, markersize=7, label="Cost ($/mo)")
     ax2_twin.tick_params(axis="y", labelcolor=color2)
 
-    # Annotate Pareto Optimal Point (c=3)
-    ax2.annotate("Pareto Optimal\n(c=3, 31.4 req/s, $131/mo)", xy=(3 - 0.15, sla_caps[2]),
+    # Show the selected three-replica scenario without claiming it is optimal.
+    ax2.annotate(f"Illustrative c=3\n({sla_caps[2]:.1f} req/s, ${costs[2]:.0f}/mo)", xy=(3 - 0.15, sla_caps[2]),
                  xytext=(2.2, sla_caps[2] + 6),
                  arrowprops=dict(facecolor="black", shrink=0.08, width=1, headwidth=6),
                  fontsize=8.5, fontweight="bold")
@@ -167,7 +157,7 @@ def main():
     print("MATHEMATICAL HPA AUTOSCALING POLICY & COST OPTIMIZER")
     print("=" * 65)
 
-    hpa_policy = derive_optimal_hpa_threshold()
+    hpa_policy = derive_hpa_policy()
     print("\n--- HPA CPU UTILIZATION POLICY ---")
     print(f"  Operational Target (R <= {hpa_policy['sla_target_ms']} ms) Utilization Limit: {hpa_policy['max_utilization_target_rho'] * 100:.1f}%")
     print(f"  Hard SLA Limit (R <= {hpa_policy['sla_hard_limit_ms']} ms) Saturation Cliff:   {hpa_policy['max_utilization_hard_rho'] * 100:.1f}%")

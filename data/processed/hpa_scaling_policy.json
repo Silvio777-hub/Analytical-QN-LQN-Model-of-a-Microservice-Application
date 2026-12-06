@@ -1,58 +1,58 @@
 {
   "hpa_policy": {
-    "sla_target_ms": 56.65,
-    "sla_hard_limit_ms": 125.0,
-    "max_utilization_target_rho": 0.6667,
-    "max_utilization_hard_rho": 0.849,
-    "recommended_hpa_cpu_percent": 65.3,
-    "scale_up_trigger_rps_per_pod": 34.59,
-    "saturation_cliff_rps_per_pod": 44.97
+    "sla_target_ms": 250.0,
+    "sla_hard_limit_ms": 500.0,
+    "max_utilization_target_rho": 0.9245,
+    "max_utilization_hard_rho": 0.9622,
+    "recommended_hpa_cpu_percent": 90.6,
+    "scale_up_trigger_rps_per_pod": 47.99,
+    "saturation_cliff_rps_per_pod": 50.97
   },
   "replica_capacity_tradeoffs": [
     {
       "replicas": 1,
       "saturation_capacity_rps": 52.97,
-      "sla_capacity_rps": 44.97,
-      "operational_capacity_rps": 35.31,
-      "sla_capacity_500ms_rps": 44.97,
+      "sla_capacity_rps": 50.97,
+      "operational_capacity_rps": 48.97,
+      "sla_capacity_500ms_rps": 50.97,
       "monthly_cost_usd": 93.45,
-      "cost_per_rps_capacity_usd": 2.08
+      "cost_per_rps_capacity_usd": 1.83
     },
     {
       "replicas": 2,
       "saturation_capacity_rps": 105.93,
-      "sla_capacity_rps": 89.93,
-      "operational_capacity_rps": 70.63,
-      "sla_capacity_500ms_rps": 89.93,
+      "sla_capacity_rps": 101.93,
+      "operational_capacity_rps": 97.93,
+      "sla_capacity_500ms_rps": 101.93,
       "monthly_cost_usd": 111.9,
-      "cost_per_rps_capacity_usd": 1.24
+      "cost_per_rps_capacity_usd": 1.1
     },
     {
       "replicas": 3,
       "saturation_capacity_rps": 158.9,
-      "sla_capacity_rps": 134.9,
-      "operational_capacity_rps": 105.94,
-      "sla_capacity_500ms_rps": 134.9,
+      "sla_capacity_rps": 152.9,
+      "operational_capacity_rps": 146.9,
+      "sla_capacity_500ms_rps": 152.9,
       "monthly_cost_usd": 130.34,
-      "cost_per_rps_capacity_usd": 0.97
+      "cost_per_rps_capacity_usd": 0.85
     },
     {
       "replicas": 4,
       "saturation_capacity_rps": 211.86,
-      "sla_capacity_rps": 179.86,
-      "operational_capacity_rps": 141.26,
-      "sla_capacity_500ms_rps": 179.86,
+      "sla_capacity_rps": 203.86,
+      "operational_capacity_rps": 195.86,
+      "sla_capacity_500ms_rps": 203.86,
       "monthly_cost_usd": 148.79,
-      "cost_per_rps_capacity_usd": 0.83
+      "cost_per_rps_capacity_usd": 0.73
     },
     {
       "replicas": 5,
       "saturation_capacity_rps": 264.83,
-      "sla_capacity_rps": 224.83,
-      "operational_capacity_rps": 176.57,
-      "sla_capacity_500ms_rps": 224.83,
+      "sla_capacity_rps": 254.83,
+      "operational_capacity_rps": 244.83,
+      "sla_capacity_500ms_rps": 254.83,
       "monthly_cost_usd": 167.24,
-      "cost_per_rps_capacity_usd": 0.74
+      "cost_per_rps_capacity_usd": 0.66
     }
   ],
   "cloud_pricing": {

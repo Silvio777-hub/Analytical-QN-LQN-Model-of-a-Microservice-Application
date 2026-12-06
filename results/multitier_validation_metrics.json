@@ -1,0 +1,31 @@
+{
+  "model_parameters": "scripts\\model\\queueing_network_parameters.json",
+  "measurement_data": "data\\processed\\multitier_empirical_measurements.csv",
+  "predictions": [
+    {
+      "target_rps": 2.0,
+      "observed_mean_rt_ms": 354.16,
+      "model_predicted_rt_ms": 24.21
+    },
+    {
+      "target_rps": 5.0,
+      "observed_mean_rt_ms": 996.78,
+      "model_predicted_rt_ms": 25.45
+    },
+    {
+      "target_rps": 8.0,
+      "observed_mean_rt_ms": 856.99,
+      "model_predicted_rt_ms": 26.85
+    },
+    {
+      "target_rps": 10.0,
+      "observed_mean_rt_ms": 2887.9,
+      "model_predicted_rt_ms": 27.9
+    }
+  ],
+  "mape_percent": 96.62793164566054,
+  "wmape_percent": 97.95106979628441,
+  "mae_ms": 1247.855,
+  "rmse_ms": 1574.8874079596928,
+  "r2": -1.6802671252564472
+}

@@ -1,19 +1,10 @@
 #!/usr/bin/env python3
-"""
-Generate all 9 publication figures (300 DPI) for the SPE report.
-
-Reproducible: np.random.seed(42).
-Run:     python scripts/validation/generate_publication_figures.py
-Output:  results/figures/*.png
-
-All numerical values are cross-verified against the project data sources:
-  - scripts/model/queueing_network.py  (routing matrix, V_i, S_i, rho_i)
-  - scripts/model/usl_analyzer.py      (sigma=0.0248, kappa=0.0031)
-  - data/processed/empirical_measurements.csv  (Table 7 benchmark tiers)
-  - SPEFinal.docx Tables 5, 7, 8, 9, 10 (model parameters, sensitivities)
-"""
+"""Generate publication figures from the canonical model and measurements."""
 import math
 import os
+import csv
+import json
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -29,6 +20,8 @@ np.random.seed(42)
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 FIGURES_DIR = PROJECT_ROOT / "results" / "figures"
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+sys.path.insert(0, str(PROJECT_ROOT / "scripts" / "model"))
+from analytics import load_model_parameters, solve_model, validation_metrics
 
 OUT = str(FIGURES_DIR)
 
@@ -72,76 +65,86 @@ AMBER  = CB["amber"]
 GRAY   = CB["grey"]
 LIGHT_BG = "#F8FAFC"
 
-# ---------- Canonical service data from queueing_network.py ----------
-# Columns: (name, V_i, S_ms, D_ms=V*S, cpu_load_pct=rho*100 at lambda=10)
-# D_ms = V_i * S_i (demand in ms)  ≠  cpu_load_pct (which is rho*100)
-# rho_i = lambda_0 * V_i * S_i / 1000  ;  D_i = V_i * S_i (ms)
-SERVICES = [
-    # name                  V_i     S_ms    D_ms    cpu_%
-    ("Frontend",       1.0000, 80.00,  80.000, 80.00),
-    ("ProductCatalog", 0.3692,  5.00,   1.846,  1.85),
-    ("Currency",       0.1852,  3.00,   0.556,  0.56),
-    ("Cart",           0.1352,  4.00,   0.541,  0.54),
-    ("Recommendation", 0.0800,  7.50,   0.600,  0.60),
-    ("AdService",      0.0500,  5.80,   0.290,  0.29),
-    ("Checkout",       0.0400, 14.50,   0.580,  0.58),
-    ("Shipping",       0.0452,  3.80,   0.172,  0.17),
-    ("Payment",        0.0072,  9.50,   0.068,  0.07),
-    ("Email",          0.0052, 11.50,   0.060,  0.06),
-    ("Redis",          0.1284,  2.00,   0.257,  0.26),
-]
+MODEL = load_model_parameters()
+SERVICE_NAMES = MODEL["service_names"]
+SERVICE_TIMES = MODEL["service_times"]
+V = np.linalg.solve(
+    np.eye(len(SERVICE_NAMES)) - MODEL["routing_matrix"].T,
+    np.eye(len(SERVICE_NAMES))[0],
+)
+S0_MS = float(SERVICE_TIMES[0] * 1000)
+LAM_NOM = 10.0
+LAM_SAT = float(1 / np.max(V * SERVICE_TIMES))
 
+SHORT_NAMES = {
+    "ProductCatalogService": "ProductCatalog",
+    "CurrencyService": "Currency",
+    "CartService": "Cart",
+    "RecommendationService": "Recommendation",
+    "CheckoutService": "Checkout",
+    "ShippingService": "Shipping",
+    "PaymentService": "Payment",
+    "EmailService": "Email",
+}
+DISPLAY_NAMES = [SHORT_NAMES.get(name, name) for name in SERVICE_NAMES]
 SERVICE_COLORS = {
-    "Frontend":       RED,
+    "Frontend": RED,
     "ProductCatalog": BLUE,
-    "Currency":       CB["orange"],
-    "Cart":           CB["sky"],
+    "Currency": CB["orange"],
+    "Cart": CB["sky"],
     "Recommendation": GREEN,
-    "AdService":      CB["yellow"],
-    "Checkout":       CB["purple"],
-    "Shipping":       "#8B4513",
-    "Payment":        "#808080",
-    "Email":          "#FF69B4",
-    "Redis":          CB["black"],
+    "AdService": CB["yellow"],
+    "Checkout": CB["purple"],
+    "Shipping": "#8B4513",
+    "Payment": "#808080",
+    "Email": "#FF69B4",
+    "Redis": CB["black"],
 }
 
-# ---------- Report Table 7 — 8 benchmark workload tiers ----------
-LAMBDA_TIERS = np.array([1.0, 3.0, 5.0, 7.0, 9.0, 10.0, 11.0, 12.0])
-R_OBS        = np.array([95.0, 135.0, 285.0, 350.0, 520.0, 680.0, 920.0, 1450.0])
-R_PRED       = np.array([87.0, 105.3, 122.6, 186.8, 290.7, 405.0, 671.7, 2005.0])
-
-# WMAPE = 37.48%, R² = 0.6205 (computed from above; matches report Section 6)
-WMAPE = 37.48
-R2    = 0.6205
-
-# ---------- Multi-replica data — report Table 8 ----------
-C_REPLICAS = np.array([1, 2, 3, 4, 5, 6])
-LAT_10     = np.array([405.0, 100.2, 86.9, 85.3, 85.1, 85.0])   # M/M/c + backend
-USL_EFF    = np.array([100.0, 97.0, 93.6, 89.96, 86.1, 82.2])   # η(c) from USL formula
-
-# ---------- Sensitivity values — report Table 9 ----------
-# dR/dS_i = V_i / (1-rho_i)^2  at lambda=10 req/s
+baseline = solve_model(MODEL, LAM_NOM)
+SERVICES = [
+    (
+        DISPLAY_NAMES[i],
+        float(V[i]),
+        float(SERVICE_TIMES[i] * 1000),
+        float(V[i] * SERVICE_TIMES[i] * 1000),
+        float(baseline.utilizations[i] * 100),
+    )
+    for i in range(len(SERVICE_NAMES))
+]
 SENS = {
-    "Frontend":       25.0000,
-    "ProductCatalog":  0.3832,
-    "Currency":        0.1873,
-    "Cart":            0.1367,
-    "Redis":           0.1291,
-    "Recommendation":  0.0810,
-    "AdService":       0.0503,
-    "Shipping":        0.0454,
-    "Checkout":        0.0405,
-    "Payment":         0.0072,
-    "Email":           0.0052,
+    DISPLAY_NAMES[i]: float(V[i] / (1 - baseline.utilizations[i]) ** 2)
+    for i in range(len(SERVICE_NAMES))
 }
 
-# ---------- USL / M/M/c parameters ----------
-SIGMA   = 0.0248    # serial contention  (report Table 3)
-KAPPA   = 0.0031    # coherency crosstalk (report Table 3)
-S0_MS   = 80.0      # Frontend exclusive service demand (ms)
-BACKEND = 5.019     # Sigma(V_i * R_i) for i!=0, MVA-computed (ms)
-LAM_NOM = 10.0      # nominal arrival rate (req/s)
-LAM_SAT = 12.5      # saturation bound: 1/D_0 = 1/0.080 = 12.5 req/s
+measurements_path = PROJECT_ROOT / "data" / "processed" / "multitier_empirical_measurements.csv"
+with open(measurements_path, newline="", encoding="utf-8") as file:
+    measurements = list(csv.DictReader(file))
+LAMBDA_TIERS = np.array([float(row["target_rps"]) for row in measurements])
+R_OBS = np.array([float(row["empirical_mean_rt_ms"]) for row in measurements])
+R_PRED = np.array([
+    solve_model(MODEL, float(row["target_rps"])).system_response_time * 1000
+    for row in measurements
+])
+FIT = validation_metrics(R_OBS, R_PRED)
+WMAPE = FIT["wmape_percent"]
+R2 = FIT["r2"]
+
+C_REPLICAS = np.arange(1, 7)
+replica_results = [solve_model(MODEL, LAM_NOM, int(c)) for c in C_REPLICAS]
+LAT_10 = np.array([result.system_response_time * 1000 for result in replica_results])
+usl_parameters_path = PROJECT_ROOT / "results" / "usl_parameters.json"
+with open(usl_parameters_path, encoding="utf-8") as file:
+    usl_parameters = json.load(file)["parameters"]
+SIGMA = float(usl_parameters["sigma_contention"])
+KAPPA = float(usl_parameters["kappa_coherency"])
+USL_EFF = np.array([
+    100 / (1 + SIGMA * (c - 1) + KAPPA * c * (c - 1))
+    for c in C_REPLICAS
+])
+BACKEND = float(
+    np.sum(baseline.mean_response_times[1:] * baseline.visit_ratios[1:]) * 1000
+)
 
 
 # ── Erlang-C M/M/c helpers ────────────────────────────────────────────────────
@@ -167,96 +170,83 @@ def _mmc_rt_ms(S_ms: float, lam: float, c: int) -> float:
     return (S_s + wait_s) * 1000.0
 
 
-def _sla_breach_rate(S_s: float, sla_ms: float, backend_ms: float) -> float:
-    """Arrival rate at which R_sys = sla_ms (M/M/1 model).
-       R(lam) = S*1000/(1-lam*S) + backend_ms = sla_ms
-       => lam = (1 - S*1000/(sla_ms-backend_ms)) / S
-    """
-    return (1.0 - S_s * 1000.0 / (sla_ms - backend_ms)) / S_s
+def _system_rt_ms(arrival_rate: float) -> float:
+    return solve_model(MODEL, arrival_rate).system_response_time * 1000
+
+
+def _sla_breach_rate(sla_ms: float) -> float:
+    """Find the modeled arrival rate where the weighted QN metric reaches an SLA."""
+    low, high = 0.0, LAM_SAT * (1 - 1e-10)
+    if _system_rt_ms(low + 1e-9) >= sla_ms:
+        raise ValueError("SLA target is below the model's zero-load response time")
+    for _ in range(80):
+        middle = (low + high) / 2
+        if _system_rt_ms(middle) < sla_ms:
+            low = middle
+        else:
+            high = middle
+    return (low + high) / 2
 
 
 # ============================================================
 # Figure 1 — Reconstructed Microservice Call Graph
 # ============================================================
 def figure1_call_graph(path):
-    """Figure 1: 11-service DAG with routing edges and service parameters."""
+    """Draw model services and non-zero transitions from the canonical inputs."""
     fig, ax = plt.subplots(figsize=(10, 6.5))
     ax.set_facecolor(LIGHT_BG)
     ax.axis("off")
 
-    # Ingress header
-    ax.text(0.5, 0.95, "External Ingress (λ₀ = 10 req/s)",
-            ha="center", va="center",
-            bbox=dict(boxstyle="round,pad=0.5", facecolor="#E0E7FF",
-                      edgecolor="#6366F1", lw=2),
-            fontsize=11, fontweight="bold", transform=ax.transAxes)
+    positions = {0: (0.5, 0.80)}
+    for index in range(1, len(SERVICE_NAMES)):
+        offset = index - 1
+        positions[index] = (0.10 + (offset % 5) * 0.20, 0.51 if offset < 5 else 0.22)
 
-    # Frontend (bottleneck)
-    ax.text(0.5, 0.78,
-            "Frontend Gateway (Go)\nS₀ = 80.0 ms | V₀ = 1.0000 | ρ₀ = 80.0%\n[PRIMARY BOTTLENECK]",
-            ha="center", va="center",
-            bbox=dict(boxstyle="round,pad=0.6", facecolor="#FEE2E2",
-                      edgecolor=RED, lw=2.5),
-            fontsize=11, fontweight="bold", color="#991B1B",
+    routing = MODEL["routing_matrix"]
+    for source in range(len(SERVICE_NAMES)):
+        for target in range(len(SERVICE_NAMES)):
+            probability = routing[source, target]
+            if probability <= 0:
+                continue
+            ax.annotate(
+                "",
+                xy=positions[target],
+                xytext=positions[source],
+                xycoords="axes fraction",
+                textcoords="axes fraction",
+                arrowprops={
+                    "arrowstyle": "->",
+                    "color": "#64748B",
+                    "lw": 0.8 + 1.8 * probability,
+                    "alpha": 0.65,
+                    "shrinkA": 18,
+                    "shrinkB": 18,
+                    "connectionstyle": f"arc3,rad={0.16 if target < source else -0.16}",
+                },
+                zorder=1,
+            )
+
+    ax.text(0.5, 0.95, f"External ingress (λ₀ = {LAM_NOM:g} req/s)",
+            ha="center", va="center", fontsize=10, fontweight="bold",
             transform=ax.transAxes)
-
-    ax.annotate("", xy=(0.5, 0.86), xytext=(0.5, 0.91),
-                xycoords="axes fraction", textcoords="axes fraction",
-                arrowprops=dict(arrowstyle="->", color="#4F46E5", lw=2))
-
-    # Tier 2 services
-    tier2 = [
-        ("ProductCatalog\nGo | 5.0ms | V=0.369",    0.10, 0.54),
-        ("Currency\nNode | 3.0ms | V=0.185",         0.27, 0.54),
-        ("Cart\nC# | 4.0ms | V=0.135",               0.44, 0.54),
-        ("Recommendation\nPython | 7.5ms | V=0.080", 0.62, 0.54),
-        ("AdService\nJava | 5.8ms | V=0.050",        0.80, 0.54),
-    ]
-    for label, x, y in tier2:
-        ax.text(x, y, label, ha="center", va="center",
-                bbox=dict(boxstyle="round,pad=0.4", facecolor="#F1F5F9",
-                          edgecolor="#64748B", lw=1.5),
-                fontsize=8.5, transform=ax.transAxes)
-        ax.annotate("", xy=(x, y + 0.07), xytext=(0.5, 0.70),
-                    xycoords="axes fraction", textcoords="axes fraction",
-                    arrowprops=dict(arrowstyle="->", color="#94A3B8", lw=1.2))
-
-    # Checkout
-    ax.text(0.10, 0.26, "Checkout\nGo | 14.5ms | V=0.040",
-            ha="center", va="center",
-            bbox=dict(boxstyle="round,pad=0.4", facecolor="#F1F5F9",
-                      edgecolor="#64748B", lw=1.5),
-            fontsize=8.5, transform=ax.transAxes)
-    ax.annotate("", xy=(0.10, 0.33), xytext=(0.5, 0.70),
-                xycoords="axes fraction", textcoords="axes fraction",
-                arrowprops=dict(arrowstyle="->", color="#94A3B8", lw=1.2))
-
-    # Redis (Cart dependency)
-    ax.text(0.44, 0.26, "Redis State Store\nC | 2.0ms | V=0.128",
-            ha="center", va="center",
-            bbox=dict(boxstyle="round,pad=0.4", facecolor="#FEF3C7",
-                      edgecolor=AMBER, lw=1.5),
-            fontsize=8.5, transform=ax.transAxes)
-    ax.annotate("", xy=(0.44, 0.33), xytext=(0.44, 0.47),
-                xycoords="axes fraction", textcoords="axes fraction",
-                arrowprops=dict(arrowstyle="->", color=AMBER, lw=1.5))
-
-    # Leaf services from Checkout
-    leaves = [
-        ("Payment\nNode | 9.5ms",  0.62, 0.10),
-        ("Shipping\nGo | 3.8ms",   0.76, 0.10),
-        ("Email\nPython | 11.5ms", 0.90, 0.10),
-    ]
-    for label, x, y in leaves:
-        ax.text(x, y, label, ha="center", va="center",
-                bbox=dict(boxstyle="round,pad=0.3", facecolor="#F8FAFC",
-                          edgecolor="#94A3B8", lw=1),
-                fontsize=8, transform=ax.transAxes)
-        ax.annotate("", xy=(x, y + 0.06), xytext=(0.10, 0.20),
-                    xycoords="axes fraction", textcoords="axes fraction",
-                    arrowprops=dict(arrowstyle="->", color="#94A3B8",
-                                   lw=1, linestyle=":"))
-
+    for index, name in enumerate(SERVICE_NAMES):
+        x, y = positions[index]
+        service_ms = SERVICE_TIMES[index] * 1000
+        label = f"{DISPLAY_NAMES[index]}\nS={service_ms:.2f} ms | V={V[index]:.3f}"
+        is_frontend = index == 0
+        ax.text(
+            x, y, label, ha="center", va="center",
+            bbox={
+                "boxstyle": "round,pad=0.4",
+                "facecolor": "#FEE2E2" if is_frontend else "#F1F5F9",
+                "edgecolor": RED if is_frontend else "#64748B",
+                "lw": 2 if is_frontend else 1,
+            },
+            fontsize=7.5, fontweight="bold" if is_frontend else "normal",
+            transform=ax.transAxes, zorder=2,
+        )
+    ax.text(0.5, 0.04, "Edges show non-zero transitions in the canonical routing matrix.",
+            ha="center", va="bottom", fontsize=8, transform=ax.transAxes)
     ax.set_title("Figure 1: Reconstructed Microservice Call Graph for Google Online Boutique",
                  pad=15)
     plt.tight_layout()
@@ -269,12 +259,22 @@ def figure1_call_graph(path):
 # Figure 2 — LQN Three-Tier Architecture
 # ============================================================
 def figure2_lqn_tiers(path):
-    """Figure 2: Three-Tier LQN Architecture in [0,1] axes coordinates."""
+    """Show the canonical Frontend and service-centre values by model tier."""
     fig, ax = plt.subplots(figsize=(9, 5.5))
     ax.set_facecolor(LIGHT_BG)
     ax.axis("off")
 
     # Tier boxes — all y coordinates in [0,1] axes fraction
+    backend_lines = []
+    for index in range(1, len(SERVICE_NAMES), 3):
+        group = []
+        for service_index in range(index, min(index + 3, len(SERVICE_NAMES))):
+            name = DISPLAY_NAMES[service_index]
+            service_ms = SERVICE_TIMES[service_index] * 1000
+            suffix = " (baseline)" if name == "Redis" else ""
+            group.append(f"{name}: {service_ms:.2f} ms{suffix}")
+        backend_lines.append(" | ".join(group))
+
     tiers = [
         (
             "Tier 1: Client & Ingress Tier",
@@ -283,16 +283,12 @@ def figure2_lqn_tiers(path):
         ),
         (
             "Tier 2: Application API Gateway (Bottleneck)",
-            ["Frontend Service (Go HTTP Server, Exclusive S₀ = 80 ms, ρ₀ = 80%)"],
+            [f"Frontend: S₀ = {S0_MS:.2f} ms; modeled utilization = {SERVICES[0][4]:.2f}% at {LAM_NOM:g} req/s"],
             0.50, "#FEE2E2", RED,
         ),
         (
             "Tier 3: Polyglot Backend Services & Data Store",
-            [
-                "ProductCatalog (Go, 5ms) | Currency (Node, 3ms) | Cart (C#, 4ms)",
-                "Recommendation (Python, 7.5ms) | Ad (Java, 5.8ms) | Checkout (Go, 14.5ms)",
-                "Shipping (Go, 3.8ms) | Payment (Node, 9.5ms) | Email (Python, 11.5ms) | Redis (C, 2ms)",
-            ],
+            backend_lines,
             0.18, "#F1F5F9", "#64748B",
         ),
     ]
@@ -343,10 +339,11 @@ def figure3_utilisation_spectrum(path):
     ax.set_yscale("log")
     ax.set_ylabel("CPU Utilisation @ 10 req/s (%)  [log scale]")
     ax.set_title("Figure 3: Microservice Utilisation Spectrum at 10 req/s Nominal Load")
-    ax.set_ylim(0.03, 300)
+    ax.set_ylim(max(min(utils) * 0.5, 0.001), max(utils) * 3)
     ax.axhline(100, color=RED, linestyle="--", linewidth=1.2, label="100% ceiling")
-    ax.axhline(80.0, color=RED, linestyle=":", linewidth=1, alpha=0.6)
-    ax.text(7.5, 82, "Frontend = 80.0%\n(43.3× Demand Imbalance)",
+    frontend_utilization = SERVICES[0][4]
+    ax.axhline(frontend_utilization, color=RED, linestyle=":", linewidth=1, alpha=0.6)
+    ax.text(7.5, frontend_utilization * 1.02, f"Frontend = {frontend_utilization:.2f}%",
             color=RED, fontweight="bold", fontsize=9)
 
     for bar, v in zip(bars, utils):
@@ -367,40 +364,36 @@ def figure3_utilisation_spectrum(path):
 # Figure 4 — Model Predictions vs. Measurements
 # ============================================================
 def figure4_predictions_vs_measurements(path):
-    """Figure 4: Model vs. empirical (8 tiers). WMAPE=37.48%, R²=0.6205."""
-    # Continuous M/M/1 + backend curve
-    rates_cont = np.linspace(1.0, 12.4, 300)
-    S0_s = S0_MS / 1000.0
-    pred_cont, rates_valid = [], []
-    for r in rates_cont:
-        rho0 = r * S0_s
-        if rho0 < 1.0:
-            pred_cont.append(S0_s / (1.0 - rho0) * 1000.0 + BACKEND)
-            rates_valid.append(r)
+    """Compare model-derived QN estimates with recorded Docker HTTP means."""
+    rates_cont = np.linspace(0.5, LAM_SAT * 0.98, 250)
+    pred_cont = [
+        solve_model(MODEL, float(rate)).system_response_time * 1000
+        for rate in rates_cont
+    ]
 
     fig, ax = plt.subplots(figsize=(9, 5.5))
-    ax.plot(rates_valid, pred_cont, color=BLUE, lw=2.5,
-            label="Analytical M/M/1 Model (continuous)", marker="s",
+    ax.plot(rates_cont, pred_cont, color=BLUE, lw=2.5,
+            label="QN weighted-sojourn estimate (model)", marker="s",
             markevery=40, markersize=5)
     ax.scatter(LAMBDA_TIERS, R_OBS, color=RED, s=70, zorder=6,
-               label="Empirical Measurements (Jaeger / Kubernetes)",
+               label="Observed Docker HTTP means (CSV)",
                edgecolor="black", linewidth=0.8)
     ax.scatter(LAMBDA_TIERS, R_PRED, color=BLUE, s=45, marker="^", zorder=5,
-               label="Model Predictions (8 discrete tiers)",
+               label="QN predictions (four workload tiers)",
                edgecolor="white", alpha=0.8)
 
     # Annotation box (report Section 6)
-    ax.text(1.4, 1780,
-            f"WMAPE = {WMAPE:.2f}%\n$R^2$ = {R2:.4f}\n(8 workload tiers, λ = 1–12 req/s)",
+    ax.text(1.4, max(R_OBS) * 0.62,
+            f"WMAPE = {WMAPE:.2f}%\n$R^2$ = {R2:.4f}\n(4 workload tiers, 2–10 req/s)",
             fontsize=9, color="#374151",
             bbox=dict(boxstyle="round,pad=0.4", facecolor="white",
                       edgecolor=GRAY, alpha=0.95))
 
     ax.set_xlabel(r"Arrival Rate $\lambda_0$ (req/s)")
-    ax.set_ylabel("End-to-End System Response Time (ms)")
-    ax.set_title("Figure 4: Analytical Model Predictions vs. Real-World Benchmark Measurements")
-    ax.set_ylim(0, 2200)
-    ax.set_xlim(1, 12.5)
+    ax.set_ylabel("Mean response time (ms)")
+    ax.set_title("Figure 4: Queueing-Network Estimate vs. Docker HTTP Measurements")
+    ax.set_ylim(0, max(R_OBS) * 1.1)
+    ax.set_xlim(0, LAM_SAT * 0.98)
     ax.legend(loc="upper left")
     plt.tight_layout()
     plt.savefig(path)
@@ -412,21 +405,10 @@ def figure4_predictions_vs_measurements(path):
 # Figure 5 — Hockey-Stick Knee & 500 ms SLA
 # ============================================================
 def figure5_hockey_stick(path):
-    """Figure 5: Latency knee curve — SLA breach at 10.4 req/s (analytically derived)."""
-    S0_s = S0_MS / 1000.0
-    rates = np.linspace(1.0, 12.4, 500)
-    lat = []
-    valid_rates = []
-    for r in rates:
-        rho0 = r * S0_s
-        if rho0 < 1.0:
-            lat.append(S0_s / (1.0 - rho0) * 1000.0 + BACKEND)
-            valid_rates.append(r)
-    rates = np.array(valid_rates)
-    lat   = np.array(lat)
-
-    # SLA breach: R(λ) = 500 ms => λ = (1 - S0*1000/(500-backend)) / S0
-    sla_breach = _sla_breach_rate(S0_s, 500.0, BACKEND)  # ≈ 10.4 req/s
+    """Plot the weighted QN response estimate and its modeled 500 ms crossing."""
+    sla_breach = _sla_breach_rate(500.0)
+    rates = np.linspace(0.5, min(LAM_SAT * 0.999, sla_breach * 1.05), 300)
+    lat = np.array([_system_rt_ms(float(rate)) for rate in rates])
 
     fig, ax = plt.subplots(figsize=(9, 5.5))
     ax.plot(rates, lat, color=BLUE, lw=2.5, label=r"System Latency $R(\lambda_0)$")
@@ -434,26 +416,22 @@ def figure5_hockey_stick(path):
     ax.axvline(sla_breach, color=RED, linestyle=":", lw=1.5, alpha=0.8,
                label=f"SLA Breach @ {sla_breach:.1f} req/s")
     ax.axvline(LAM_SAT, color=GRAY, linestyle=":", lw=1.5,
-               label=r"Saturation $\lambda_{{sat}}$ = 12.5 req/s")
+               label=fr"Model saturation $\lambda_{{sat}}$ = {LAM_SAT:.2f} req/s")
 
     # Annotate SLA breach
     ax.annotate(
         f"SLA Breach\n{sla_breach:.1f} req/s",
-        xy=(sla_breach, 500), xytext=(sla_breach - 2.8, 900),
+        xy=(sla_breach, 500), xytext=(sla_breach - 4.5, 600),
         arrowprops=dict(arrowstyle="->", color=RED, lw=1.5),
         color=RED, fontweight="bold", fontsize=9,
         bbox=dict(boxstyle="round,pad=0.3", facecolor="#FEE2E2", edgecolor=RED),
     )
 
-    # Knee region
-    ax.axvspan(9.0, 11.5, color="#FEF3C7", alpha=0.40,
-               label="Operational Knee (HPA Trigger Zone)")
-
     ax.set_xlabel(r"Workload Arrival Rate $\lambda_0$ (req/s)")
-    ax.set_ylabel(r"Response Time $R$ (ms)")
-    ax.set_title("Figure 5: System Latency Hockey-Stick Knee Curve & 500 ms SLA Boundary")
-    ax.set_ylim(0, 2200)
-    ax.set_xlim(1, 13)
+    ax.set_ylabel(r"Weighted QN response estimate $R_{sys}$ (ms)")
+    ax.set_title("Figure 5: Modeled QN Response and 500 ms Threshold")
+    ax.set_ylim(0, 700)
+    ax.set_xlim(0, min(LAM_SAT, sla_breach * 1.05))
     ax.legend(loc="upper left")
     plt.tight_layout()
     plt.savefig(path)
@@ -465,13 +443,9 @@ def figure5_hockey_stick(path):
 # Figure 6 — Multi-Replica Scaling (c = 1..6)
 # ============================================================
 def figure6_multi_replica_scaling(path):
-    """Figure 6: Erlang-C M/M/c latencies + USL efficiency. Sweet spot c=3."""
-    replicas = np.array([1, 2, 3, 4, 5, 6])
-
-    # Compute via Erlang-C formula (not hardcoded)
-    latencies = np.array([
-        _mmc_rt_ms(S0_MS, LAM_NOM, int(c)) + BACKEND for c in replicas
-    ])
+    """Compare modeled latency and USL efficiency across replica counts."""
+    replicas = C_REPLICAS
+    latencies = LAT_10
     # USL efficiency: η(c) = 1 / (1 + σ(c-1) + κ·c·(c-1))
     efficiency = np.array([
         100.0 / (1.0 + SIGMA * (c - 1) + KAPPA * c * (c - 1)) for c in replicas
@@ -479,11 +453,11 @@ def figure6_multi_replica_scaling(path):
 
     fig, ax1 = plt.subplots(figsize=(9, 5.5))
     ax1.set_xlabel("Frontend Replica Count ($c$)")
-    ax1.set_ylabel("System Latency @ 10 req/s (ms)", color=BLUE)
+    ax1.set_ylabel("Weighted QN response estimate @ 10 req/s (ms)", color=BLUE)
     line1 = ax1.plot(replicas, latencies, "-o", color=BLUE, lw=2.5,
                      markersize=8, label="System Latency (ms)")
     ax1.tick_params(axis="y", labelcolor=BLUE)
-    ax1.set_ylim(0, 450)
+    ax1.set_ylim(0, max(latencies) * 1.25)
 
     ax2 = ax1.twinx()
     ax2.set_ylabel(r"USL Scaling Efficiency $\eta(c)$ (%)", color=GREEN)
@@ -492,10 +466,10 @@ def figure6_multi_replica_scaling(path):
     ax2.tick_params(axis="y", labelcolor=GREEN)
     ax2.set_ylim(50, 110)
 
-    # Sweet spot annotation — c=3: 86.9 ms, 93.6% efficiency
+    latency_reduction = (1 - latencies[2] / latencies[0]) * 100
     ax1.annotate(
-        f"Sweet Spot (c=3)\n78.5% Latency Drop\n{efficiency[2]:.1f}% USL Efficiency",
-        xy=(3, latencies[2]), xytext=(3.6, 220),
+        f"Illustrative c=3\n{latency_reduction:.1f}% modeled latency reduction\n{efficiency[2]:.1f}% USL efficiency",
+        xy=(3, latencies[2]), xytext=(3.6, max(latencies) * 0.8),
         arrowprops=dict(facecolor="black", shrink=0.08, width=1, headwidth=6),
         fontweight="bold", fontsize=9,
         bbox=dict(boxstyle="round,pad=0.3", facecolor="#FEF3C7", edgecolor=AMBER),
@@ -531,14 +505,14 @@ def figure7_sensitivity_tornado(path):
         r"(ms latency saved per 1 ms optimised)"
     )
     ax.set_title("Figure 7: Sensitivity Tornado Chart — Where System Speedup Comes From")
-    ax.set_xlim(0, 28)
+    ax.set_xlim(0, max(vals) * 1.65)
 
     # Value & ROI annotations
     for bar, val in zip(bars, vals):
         x   = bar.get_width()
         roi = val / total_sens * 100
         if val > 1.0:
-            ax.text(x + 0.5, bar.get_y() + bar.get_height() / 2,
+            ax.text(x + 0.05, bar.get_y() + bar.get_height() / 2,
                     f"{val:.4f} ms/ms  ({roi:.2f}% ROI)",
                     va="center", fontweight="bold", color=RED, fontsize=9)
         else:
@@ -561,7 +535,7 @@ def figure7_sensitivity_tornado(path):
 # ============================================================
 def figure8_utilisation_vs_arrival(path):
     """Figure 8: CPU utilisation curves for all 11 services vs. lambda."""
-    lam = np.linspace(1.0, 12.5, 200)
+    lam = np.linspace(0.0, LAM_SAT * 0.99, 200)
     fig, ax = plt.subplots(figsize=(9, 5.5))
 
     # Show label only for top 3 services
@@ -573,7 +547,7 @@ def figure8_utilisation_vs_arrival(path):
                 label=name if name in label_set else "_nolegend_")
 
     ax.axvline(LAM_SAT, color=RED, linestyle="--", linewidth=1.5,
-               label=f"Saturation @ {LAM_SAT} req/s")
+               label=f"Saturation @ {LAM_SAT:.2f} req/s")
     ax.axhline(100, color="black", linestyle=":", linewidth=1)
     ax.set_xlabel(r"Arrival Rate $\lambda_0$ (req/s)")
     ax.set_ylabel("CPU Utilisation (%)")
@@ -590,33 +564,27 @@ def figure8_utilisation_vs_arrival(path):
 # Figure 9 — System Response Time vs. Arrival Rate
 # ============================================================
 def figure9_system_response_time(path):
-    """Figure 9: M/M/1 upper bound curves with backend contribution."""
-    S0_s = S0_MS / 1000.0
-    rates = np.linspace(0.5, 12.4, 400)
-    R_fe_list, R_sys_list, r_valid = [], [], []
-    for r in rates:
-        rho0 = r * S0_s
-        if rho0 < 1.0:
-            fe = S0_s / (1.0 - rho0) * 1000.0
-            R_fe_list.append(fe)
-            R_sys_list.append(fe + BACKEND)
-            r_valid.append(r)
-    r_valid  = np.array(r_valid)
-    R_fe     = np.array(R_fe_list)
-    R_sys    = np.array(R_sys_list)
+    """Plot weighted network response and Frontend residence time vs. load."""
+    sla_breach = _sla_breach_rate(500.0)
+    r_valid = np.linspace(0.5, min(LAM_SAT * 0.999, sla_breach * 1.05), 300)
+    R_sys = np.array([_system_rt_ms(float(rate)) for rate in r_valid])
+    R_fe = np.array([
+        solve_model(MODEL, float(rate)).mean_response_times[0] * 1000
+        for rate in r_valid
+    ])
 
     fig, ax = plt.subplots(figsize=(9, 5.5))
     ax.plot(r_valid, R_sys, color=BLUE, lw=2.5,
-            label=f"$R_{{sys}}$ (M/M/1 + {BACKEND:.3f} ms backend)")
+            label=r"$R_{sys}$ (visit-weighted QN estimate)")
     ax.plot(r_valid, R_fe, color=CB["orange"], lw=1.5, linestyle="--",
             label="$R_{{Frontend}}$ (M/M/1 only)")
     ax.axhline(500, color=RED, linestyle="--", lw=1.5, label="500 ms SLA")
-    ax.scatter([10.0], [405.0 + BACKEND], color=RED, s=80, zorder=6,
-               label=f"Operating point: λ=10 → {405.0+BACKEND:.0f} ms")
+    ax.scatter([LAM_NOM], [_system_rt_ms(LAM_NOM)], color=RED, s=80, zorder=6,
+               label=f"Operating point: λ={LAM_NOM:g} → {_system_rt_ms(LAM_NOM):.1f} ms")
     ax.set_xlabel(r"Arrival Rate $\lambda_0$ (req/s)")
-    ax.set_ylabel("End-to-End Response Time (ms)")
-    ax.set_title("Figure 9: End-to-End Response Time vs. Arrival Rate (Pure M/M/1 Upper Bound)")
-    ax.set_ylim(0, 3000)
+    ax.set_ylabel("Mean response time (ms)")
+    ax.set_title("Figure 9: Modeled QN Response vs. External Arrival Rate")
+    ax.set_ylim(0, 700)
     ax.legend(loc="upper left")
     plt.tight_layout()
     plt.savefig(path)

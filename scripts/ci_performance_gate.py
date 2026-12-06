@@ -8,7 +8,7 @@ architectural Service Level Objectives (SLOs) to prevent performance regressions
 ("shift-left" performance verification).
 
 Gates Evaluated:
-  1. Frontend Demand SLA (S_0 <= 85.0 ms, nominal 80.0 ms)
+  1. Frontend Demand SLA (S_0 <= 85.0 ms, canonical 18.88 ms)
   2. Saturation Arrival Rate Threshold (lambda_sat >= 11.5 req/s)
   3. Nominal System Response Time SLA (R_sys <= 250.0 ms at lambda = 5.0 req/s)
   4. Bottleneck Invariance (U_frontend > U_downstream for all downstream nodes)
@@ -24,9 +24,12 @@ sys.stdout.reconfigure(encoding='utf-8')
 import os
 import json
 import argparse
+import numpy as np
 from typing import Dict, Any, List
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts", "model"))
+from analytics import load_model_parameters
 
 DEFAULT_DEMANDS_PATH = os.path.join(PROJECT_ROOT, "data", "processed", "service_demands.json")
 DEFAULT_PREDICTIONS_PATH = os.path.join(PROJECT_ROOT, "results", "model_predictions.json")
@@ -47,19 +50,15 @@ def parse_args():
 
 
 def load_demands(path: str) -> Dict[str, float]:
-    # Check queueing_network_parameters.json first for authoritative model service demands
     params_file = os.path.join(PROJECT_ROOT, "scripts", "model", "queueing_network_parameters.json")
     if os.path.exists(params_file):
-        try:
-            with open(params_file, "r", encoding="utf-8") as f:
-                pdata = json.load(f)
-                names = pdata.get("service_names", [])
-                stimes = pdata.get("service_times", [])
-                if len(names) == len(stimes) and len(names) > 0:
-                    return {n.lower(): float(s) * 1000.0 for n, s in zip(names, stimes)}
-        except Exception:
-            pass
-
+        parameters = load_model_parameters(params_file)
+        return {
+            name.lower(): float(service_time) * 1000
+            for name, service_time in zip(
+                parameters["service_names"], parameters["service_times"]
+            )
+        }
     if os.path.exists(path):
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -80,33 +79,18 @@ def load_demands(path: str) -> Dict[str, float]:
                     demands[k.lower()] = val
             if demands:
                 return demands
-
-    # Fallback canonical baseline
-    return {
-        "frontend": 80.0,
-        "productcatalogservice": 5.0,
-        "recommendationservice": 3.0,
-        "cartservice": 4.0,
-        "shippingservice": 7.5,
-        "checkoutservice": 5.8,
-        "paymentservice": 14.5,
-        "emailservice": 3.8,
-        "currencyservice": 9.5,
-        "adservice": 11.5,
-        "redis": 2.0
-    }
+    raise FileNotFoundError(f"No valid service demands found at {params_file} or {path}")
 
 
 def load_predictions(path: str) -> Dict[str, Any]:
-    if os.path.exists(path):
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {
-        "system_response_time_ms": 139.62,
-        "system_throughput_rps": 5.0,
-        "bottleneck_service": "Frontend",
-        "saturation_arrival_rate_rps": 12.5
-    }
+    with open(path, "r", encoding="utf-8") as f:
+        predictions = json.load(f)
+    if "system_response_time_ms" not in predictions:
+        raise ValueError(f"{path} lacks system_response_time_ms")
+    predictions["system_response_time_ms"] = float(
+        predictions["system_response_time_ms"]
+    )
+    return predictions
 
 
 def evaluate_gates(demands: Dict[str, float], predictions: Dict[str, Any], args) -> List[Dict[str, Any]]:
@@ -114,7 +98,9 @@ def evaluate_gates(demands: Dict[str, float], predictions: Dict[str, Any], args)
 
     # 1. Frontend Demand Gate
     fe_key = next((k for k in demands if "frontend" in k.lower()), None)
-    s_fe = demands[fe_key] if fe_key else 80.0
+    if fe_key is None:
+        raise ValueError("No Frontend service demand found")
+    s_fe = demands[fe_key]
     pass_gate1 = s_fe <= args.max_frontend_demand_ms
     gates.append({
         "id": "GATE-01",
@@ -127,7 +113,9 @@ def evaluate_gates(demands: Dict[str, float], predictions: Dict[str, Any], args)
     })
 
     # 2. Saturation Arrival Rate Gate
-    sat_rps = 1000.0 / s_fe if s_fe > 0 else 12.5
+    if s_fe <= 0:
+        raise ValueError("Frontend service demand must be positive")
+    sat_rps = 1000.0 / s_fe
     pass_gate2 = sat_rps >= args.min_saturation_rps
     gates.append({
         "id": "GATE-02",
@@ -140,12 +128,12 @@ def evaluate_gates(demands: Dict[str, float], predictions: Dict[str, Any], args)
     })
 
     # 3. Nominal System Response Time Gate
-    r_sys = float(predictions.get("system_response_time_ms", 139.62))
+    r_sys = predictions["system_response_time_ms"]
     pass_gate3 = r_sys <= args.max_nominal_rt_ms
     gates.append({
         "id": "GATE-03",
         "name": "Nominal Response Time SLA",
-        "description": "Ensures mean end-to-end response time under nominal load (5.0 req/s) leaves >= 50% margin to 500ms SLA.",
+        "description": "Checks the visit-weighted queueing-network response metric at 5 req/s against its configured threshold.",
         "measured": f"{r_sys:.2f} ms",
         "threshold": f"<= {args.max_nominal_rt_ms:.2f} ms",
         "status": "PASS" if pass_gate3 else "FAIL",
@@ -154,64 +142,38 @@ def evaluate_gates(demands: Dict[str, float], predictions: Dict[str, Any], args)
 
     # 4. Bottleneck Invariance & Stability Gate
     # In Open Queueing Networks, the bottleneck is the station with the largest total demand D_i = V_i * S_i
-    params_file = os.path.join(PROJECT_ROOT, "scripts", "model", "queueing_network_parameters.json")
-    computed_d = False
-    if os.path.exists(params_file):
-        try:
-            with open(params_file, "r", encoding="utf-8") as f:
-                pdata = json.load(f)
-                import numpy as np
-                names = [n.lower() for n in pdata.get("service_names", [])]
-                stimes = np.array(pdata.get("service_times", [])) * 1000.0
-                P = np.array(pdata.get("routing_matrix", []))
-                K = len(names)
-                if K > 0 and len(stimes) == K and P.shape == (K, K):
-                    q = np.zeros(K)
-                    q[0] = 1.0
-                    V = np.linalg.inv(np.eye(K) - P.T).dot(q)
-                    D = V * stimes
-                    d_fe = D[0]
-                    other_D = [D[i] for i in range(1, K)]
-                    max_downstream = max(other_D)
-                    pass_gate4 = bool(d_fe > max_downstream)
-                    ratio = float(max_downstream / d_fe) if d_fe > 0 else 0.0
-                    gates.append({
-                        "id": "GATE-04",
-                        "name": "Downstream Bottleneck Invariance",
-                        "description": "Verifies frontend remains the sole structural bottleneck (D_0 = V_0*S_0 > max D_downstream).",
-                        "measured": f"Max downstream demand {max_downstream:.2f} ms (ratio: {ratio:.2%})",
-                        "threshold": f"< {d_fe:.2f} ms (ratio < 100%)",
-                        "status": "PASS" if pass_gate4 else "FAIL",
-                        "passed": pass_gate4
-                    })
-                    computed_d = True
-        except Exception:
-            pass
-
-    if not computed_d:
-        other_demands = [v for k, v in demands.items() if fe_key and k != fe_key]
-        max_downstream = max(other_demands) if other_demands else 14.5
-        pass_gate4 = s_fe > max_downstream
-        ratio = (max_downstream / s_fe) if s_fe > 0 else 0.0
-        gates.append({
-            "id": "GATE-04",
-            "name": "Downstream Bottleneck Invariance",
-            "description": "Verifies frontend remains the sole structural bottleneck; downstream services operate well below saturation.",
-            "measured": f"Max downstream {max_downstream:.2f} ms (ratio: {ratio:.2%})",
-            "threshold": f"< {s_fe:.2f} ms (ratio < 100%)",
-            "status": "PASS" if pass_gate4 else "FAIL",
-            "passed": pass_gate4
-        })
+    model = load_model_parameters()
+    visit_ratios = np.linalg.solve(
+        np.eye(len(model["service_names"])) - model["routing_matrix"].T,
+        np.eye(len(model["service_names"]))[0],
+    )
+    demands_ms = visit_ratios * model["service_times"] * 1000
+    d_fe = float(demands_ms[0])
+    max_downstream = float(np.max(demands_ms[1:]))
+    pass_gate4 = d_fe > max_downstream
+    ratio = max_downstream / d_fe
+    gates.append({
+        "id": "GATE-04",
+        "name": "Downstream Bottleneck Invariance",
+        "description": "Verifies frontend has the largest visit-weighted service demand.",
+        "measured": f"Max downstream demand {max_downstream:.2f} ms (ratio: {ratio:.2%})",
+        "threshold": f"< {d_fe:.2f} ms (ratio < 100%)",
+        "status": "PASS" if pass_gate4 else "FAIL",
+        "passed": pass_gate4
+    })
 
     # 5. Near-Saturation Knee Margin Gate
-    # Estimate latency at lambda = 10.0 req/s using MVA formula: R = S / (1 - lambda * S)
+    # Frontend M/M/1 residence time at the configured 10 req/s checkpoint.
     rho_10 = 10.0 * (s_fe / 1000.0)
-    rt_10_est = (s_fe / (1.0 - min(0.99, rho_10))) if rho_10 < 1.0 else 9999.0
+    if rho_10 >= 1:
+        rt_10_est = float("inf")
+    else:
+        rt_10_est = s_fe / (1.0 - rho_10)
     pass_gate5 = rt_10_est <= 600.0
     gates.append({
         "id": "GATE-05",
         "name": "Near-Saturation Knee Stability (10 req/s)",
-        "description": "Verifies that approaching 80% saturation preserves response time under 600 ms before hockey-stick cliff.",
+        "description": "Checks the modeled Frontend residence time at 10 req/s against the configured guardrail.",
         "measured": f"{rt_10_est:.2f} ms (U = {rho_10*100:.1f}%)",
         "threshold": "<= 600.00 ms",
         "status": "PASS" if pass_gate5 else "FAIL",
@@ -255,7 +217,7 @@ def main():
             f.write(f"| **{g['id']}** | {g['name']} | `{g['measured']}` | `{g['threshold']}` | **{icon}** |\n")
         f.write("\n### Architectural Interpretation\n")
         f.write("- **Shift-Left Performance Validation**: Any PR introducing a service demand inflation > 5.0 ms on Frontend is blocked before deployment.\n")
-        f.write("- **Capacity Protection**: Guarantees a minimum system throughput headroom of at least 11.5 req/s under single-replica operation.\n")
+        f.write("- **Capacity Check**: Verifies the canonical model's theoretical single-replica saturation estimate is at least 11.5 req/s; it is not measured throughput.\n")
 
     # Generate JSON report
     report_data = {

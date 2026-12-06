@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts", "data_collection"))
 from mva_solver import OpenNetworkMVASolver, ServiceCentre
 from queueing_network import build_model, get_default_service_times, get_default_routing_matrix, SERVICE_NAMES
 from compare import compute_errors
+from analytics import load_model_parameters, solve_model, validation_metrics
 
 
 class TestEndToEndPipeline(unittest.TestCase):
@@ -75,6 +76,17 @@ class TestEndToEndPipeline(unittest.TestCase):
         self.assertIn("MAPE_%", errors)
         self.assertGreater(errors["RMSE"], 0.0)
         self.assertLess(errors["MAPE_%"], 50.0)
+
+    def test_canonical_multitier_model_prediction(self):
+        """The checked-in prediction is derived from the current canonical model."""
+        parameters = load_model_parameters()
+        result = solve_model(parameters, 5.0)
+        self.assertAlmostEqual(result.system_response_time * 1000, 25.45, places=2)
+
+    def test_validation_metrics_use_weighted_observation_denominator(self):
+        metrics = validation_metrics([100.0, 300.0], [90.0, 330.0])
+        self.assertAlmostEqual(metrics["wmape_percent"], 10.0)
+        self.assertAlmostEqual(metrics["mae_ms"], 20.0)
 
 
 if __name__ == "__main__":

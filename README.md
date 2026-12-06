@@ -5,7 +5,7 @@
 **Academic Year:** 2025/2026  
 
 [![SPE Performance Quality Gate](https://github.com/Silvio777-hub/Analytical-QN-LQN-Model-of-a-Microservice-Application/actions/workflows/performance-gate.yml/badge.svg)](https://github.com/Silvio777-hub/Analytical-QN-LQN-Model-of-a-Microservice-Application/actions)
-[![Test Suite](https://img.shields.io/badge/pytest-14%20passed%20(100%25)-brightgreen.svg)](tests/)
+[![Test Suite](https://img.shields.io/badge/pytest-tests%20run%20in%20CI-brightgreen.svg)](tests/)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
 
 ---
@@ -16,9 +16,9 @@ This repository contains the complete analytical performance engineering pipelin
 
 ### Key Architectural Findings:
 1. **Single Structural Bottleneck**: The **Frontend** microservice is the sole structural bottleneck ($S_0 = 18.88\text{ ms}$ exclusive CPU demand), saturating at $\lambda_{\text{sat}} = 52.97\text{ req/s}$ with a $13.43\times$ demand imbalance ratio over downstream services.
-2. **SLA Breach Threshold**: At $c=1$ replica, the system reaches near-saturation latency degradation at $\lambda \to 52.97\text{ req/s}$ ($\rho \to 100\%$).
-3. **Pareto-Optimal Horizontal Scaling**: Scaling the Frontend to $c=3$ replicas expands system capacity to $148.75\text{ req/s}$ (at $\$130.34/\text{month}$ total infrastructure cost).
-4. **Mathematical Kubernetes HPA Policy**: Derived optimal HPA CPU utilization target of **66.7%** ($\rho^*$) to guarantee response time within operational thresholds while absorbing pod spin-up cold starts.
+2. **Single-Replica Saturation**: The canonical queueing model estimates Frontend saturation at **52.97 req/s**. This is a model boundary, not a measured SLA threshold.
+3. **Replica Scaling Estimates**: The USL scenario estimates **148.75 req/s** saturation capacity at three replicas. The HPA cost model separately estimates a **$130.34/month** three-replica deployment at its modeled 500 ms response-time boundary.
+4. **HPA Policy Estimate**: The selected policy uses a **250 ms operational target** and a **500 ms hard limit**. Its modeled CPU target is **90.6%**; these are analytical estimates, not a tested Kubernetes HPA deployment.
 
 ---
 
@@ -42,6 +42,9 @@ The application consists of 11 distinct microservices deployed in Docker contain
 
 ---
 
+Redis's 2 ms service-time input is a configured/default baseline, not a
+trace-measured value.
+
 ## 📐 Mathematical Model Formulation
 
 ### 1. Open Jackson Queueing Network & Mean Value Analysis (MVA)
@@ -60,17 +63,17 @@ The microservices application is modeled as an Open Jackson Queueing Network wit
 
 ## 📊 Canonical Model vs. Live Multi-Tier Empirical Run
 
-| Metric | Canonical Model Parameters | Oct 8 Live Multi-Tier Run (`multitier_empirical_measurements.csv`) |
+| Metric | Canonical Model Parameters | Checked-in Multi-Tier Run (`multitier_empirical_measurements.csv`) |
 | :--- | :--- | :--- |
-| **Frontend Demand $S_0$** | **18.88 ms** (Jaeger traces) | **18.88 ms** (Calibrated) |
-| **System RT @ $\lambda=10$ req/s** | **23.27 ms** (Model prediction) | **28.1 ms** (11-node MVA solver) |
-| **Bottleneck Service** | **Frontend** ($\rho = 18.9\%$ @ 10 req/s) | **Frontend** ($\rho = 18.9\%$ @ 10 req/s) |
-| **Saturation Limit $\lambda_{\text{sat}}$** | **52.97 req/s** | **52.97 req/s** |
+| **Weighted system RT @ $\lambda=10$ req/s** | **27.90 ms** (11-node MVA) | **2,887.90 ms** observed mean |
+| **Frontend response @ $\lambda=10$ req/s** | **23.27 ms** (modelled frontend centre) | Not separately reported in this CSV |
+| **Bottleneck Service** | **Frontend**; utilization is calculated from model demand and load | Not inferred from the measurement CSV |
+| **Saturation Limit $\lambda_{\text{sat}}$** | **52.97 req/s** (model estimate) | Not measured |
 | **Test Tiers** | Multi-tier analytical spectrum | **4 Tiers**: $\lambda \in \{2, 5, 8, 10\}\text{ req/s}$ |
-| **Multi-Tier WMAPE** | Baseline calibration | **82.81%** (Docker host contention explained) |
-| **Multi-Tier $R^2$** | Baseline calibration | **-0.986** (Docker host contention explained) |
+| **Multi-Tier WMAPE** | — | **97.95%** |
+| **Multi-Tier $R^2$** | — | **-1.6803** |
 
-> **Academic Note on Docker Resource Contention**: The divergence between live Docker HTTP response times and the analytical model is caused by **Windows Hyper-V/WSL2 scheduling overhead** (+50–150 ms), **Docker NAT bridge networking** (+20–80 ms), and memory pressure across 16 containers on a shared workstation. The QN model is parameterized by **Jaeger in-process span durations**, which represent true production microservice performance on dedicated Kubernetes nodes (<5% WMAPE).
+> **Interpretation:** The checked-in multi-tier run achieved 1.636-4.823 req/s against configured targets of 2-10 req/s, and its measured mean response times differ substantially from canonical model predictions. The available evidence does not establish a specific cause for the gap; the model and run should not be presented as a <5% validation.
 
 ---
 
@@ -81,16 +84,16 @@ Configured `connectors: spanmetrics` in `deployment/otel-collector-config.yaml` 
 
 ### 2. Shift-Left CI/CD Performance Quality Gate
 Located in [`scripts/ci_performance_gate.py`](scripts/ci_performance_gate.py) and executed on every commit via [`.github/workflows/performance-gate.yml`](.github/workflows/performance-gate.yml):
-- **GATE-01**: Frontend Demand Bound ($S_0 \le 85.0\text{ ms}$) — **PASS**
-- **GATE-02**: Saturation Throughput Bound ($\lambda_{\text{sat}} \ge 11.5\text{ req/s}$) — **PASS**
-- **GATE-03**: Nominal Response Time SLA ($R_{\text{sys}} \le 250.0\text{ ms}$) — **PASS**
-- **GATE-04**: Downstream Bottleneck Invariance ($\max S_{\text{downstream}} < S_0$) — **PASS**
-- **GATE-05**: Near-Saturation Knee Margin ($R(10\text{ req/s}) \le 600\text{ ms}$) — **PASS**
+- GATE-01 checks the Frontend demand bound ($S_0 \le 85.0\text{ ms}$).
+- GATE-02 checks the saturation throughput bound ($\lambda_{\text{sat}} \ge 11.5\text{ req/s}$).
+- GATE-03 checks the visit-weighted response bound ($R_{\text{sys}} \le 250.0\text{ ms}$) at the stored 5 req/s prediction.
+- GATE-04 checks the downstream-demand bottleneck condition.
+- GATE-05 checks the near-saturation response-time margin.
 
 ### 3. Mathematical HPA Autoscaler & Cost Optimizer
 Located in [`scripts/model/hpa_policy_optimizer.py`](scripts/model/hpa_policy_optimizer.py):
-- Calculates the optimal CPU utilization threshold before queue collapse ($66.7\%$).
-- Generates Pareto-optimal multi-replica capacity-cost frontiers ($c=3$ is optimal).
+- Calculates a modeled CPU target and capacity under the selected 250 ms operational target / 500 ms hard limit.
+- Produces model-based replica capacity and cost scenarios; these are estimates, not a measured HPA rollout.
 
 ---
 
@@ -103,10 +106,16 @@ Located in [`scripts/model/hpa_policy_optimizer.py`](scripts/model/hpa_policy_op
 ```bash
 # Clone the repository
 git clone https://github.com/Silvio777-hub/Analytical-QN-LQN-Model-of-a-Microservice-Application.git
-cd "Analytical QNLQN Model of a Microservice Application - Oct"
+cd "Analytical-QN-LQN-Model-of-a-Microservice-Application"
 
 # Install Python dependencies
 pip install -r requirements.txt
+```
+
+The Compose stack requires `GF_SECURITY_ADMIN_PASSWORD` in the environment. Do not commit credentials. In PowerShell, set it for the current shell before starting the stack:
+```powershell
+$env:GF_SECURITY_ADMIN_PASSWORD = "<choose-a-local-password>"
+docker compose -f deployment/docker-compose.yaml up -d
 ```
 
 ### 1. Run the Full Test Suite
@@ -134,10 +143,16 @@ python scripts/model/hpa_policy_optimizer.py
 python scripts/data_collection/run_multitier_load_test.py
 ```
 
-### 6. Launch the Interactive Flask REST API Server
+To regenerate the figure from the checked-in measurements without running a
+new Docker load test:
 ```bash
-python api/app.py
-# Open http://localhost:5000 in your browser or query /solve endpoint
+python scripts/validation/generate_multitier_figure.py
+```
+
+### 6. Launch the Interactive FastAPI REST API Server
+```bash
+python -m uvicorn api.app:app --host 127.0.0.1 --port 8000
+# Open http://localhost:8000 or query the /solve endpoint
 ```
 
 ---
@@ -149,26 +164,29 @@ python api/app.py
 ├── .github/workflows/
 │   └── performance-gate.yml      # Automated GitHub Actions CI Performance Gate
 ├── api/
-│   └── app.py                     # Flask REST API for interactive MVA solving
+│   └── app.py                     # FastAPI REST API for interactive MVA solving
 ├── data/
 │   ├── raw/                       # Raw telemetry traces and Prometheus metrics
 │   └── processed/                 # Service demands, routing matrix, empirical CSVs
 ├── deployment/
-│   ├── docker-compose.yml         # Online Boutique 11 microservices + monitoring
+│   ├── docker-compose.yaml        # Online Boutique services + monitoring
 │   └── otel-collector-config.yaml # OTel Collector with spanmetrics bridge
 ├── docs/
 │   ├── FINAL_REPORT.md            # Comprehensive Academic Markdown Report
 │   └── model_description.md       # Detailed Mathematical QN/LQN Formulation
 ├── results/
-│   ├── figures/                   # All 12 publication-grade 300 DPI figures
-│   ├── model_predictions.json     # MVA solver outputs across all arrival rates
+│   ├── figures/                   # Generated model and measurement figures
+│   ├── model_predictions.json     # Canonical MVA output at the nominal 5 req/s gate load
 │   ├── ci_performance_gate_report.json
 │   └── ci_performance_gate_summary.md
 ├── scripts/
 │   ├── ci_performance_gate.py     # Automated CI/CD performance quality gate
+│   ├── recompute_multitier_predictions.py # Regenerate tier predictions and validation metrics
+│   ├── validate_report.py         # Verify report metrics against model data
+│   ├── update_final_report.py     # Refresh canonical DOCX values and figures
 │   ├── data_collection/           # Trace parsers, metrics collectors, multi-tier tests
 │   ├── model/                     # MVA solver, QN parameters, HPA optimizer, USL
-│   └── validation/                # Figure generators, Word report update scripts
+│   └── validation/                # Figure generators and validation helpers
 ├── tests/
 │   ├── test_api.py                # FastAPI test cases
 │   ├── test_pipeline.py           # End-to-end data processing pipeline tests

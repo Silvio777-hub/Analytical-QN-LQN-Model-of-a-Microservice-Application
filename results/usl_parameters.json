@@ -4,18 +4,18 @@
   "parameters": {
     "sigma_contention": 0.0248,
     "kappa_coherency": 0.0031,
-    "base_saturation_capacity_rps": 52.97,
-    "frontend_service_demand_s": 0.01888,
+    "base_saturation_capacity_rps": 52.9654526730372,
+    "frontend_service_demand_s": 0.01888023134953898,
     "nominal_arrival_rate_rps": 10.0,
-    "backend_contribution_ms": 4.62,
+    "backend_contribution_ms": 4.622637152475205,
     "optimal_replica_limit_N_star": 17
   },
-  "sweet_spot_recommendation": {
-    "optimal_replicas": 3,
+  "selected_scenario": {
+    "replicas": 3,
     "usl_efficiency_percent": 93.6,
-    "capacity_expansion_factor": 2.82,
-    "system_latency_ms_at_10rps": 86.9,
-    "system_latency_reduction_percent": 78.5
+    "capacity_expansion_factor": 2.81,
+    "system_latency_ms_at_10rps": 23.5,
+    "system_latency_reduction_percent": 15.8
   },
   "scaling_sweep": [
     {
@@ -35,56 +35,56 @@
     {
       "replicas": 3,
       "relative_capacity": 2.81,
-      "saturation_capacity_rps": 148.76,
+      "saturation_capacity_rps": 148.75,
       "efficiency_percent": 93.6,
       "system_response_time_ms": 23.5
     },
     {
       "replicas": 4,
       "relative_capacity": 3.6,
-      "saturation_capacity_rps": 190.61,
+      "saturation_capacity_rps": 190.59,
       "efficiency_percent": 90.0,
       "system_response_time_ms": 23.5
     },
     {
       "replicas": 5,
       "relative_capacity": 4.31,
-      "saturation_capacity_rps": 228.08,
+      "saturation_capacity_rps": 228.06,
       "efficiency_percent": 86.1,
       "system_response_time_ms": 23.5
     },
     {
       "replicas": 6,
       "relative_capacity": 4.93,
-      "saturation_capacity_rps": 261.15,
+      "saturation_capacity_rps": 261.13,
       "efficiency_percent": 82.2,
       "system_response_time_ms": 23.5
     },
     {
       "replicas": 7,
       "relative_capacity": 5.47,
-      "saturation_capacity_rps": 289.91,
+      "saturation_capacity_rps": 289.88,
       "efficiency_percent": 78.2,
       "system_response_time_ms": 23.5
     },
     {
       "replicas": 8,
       "relative_capacity": 5.94,
-      "saturation_capacity_rps": 314.55,
+      "saturation_capacity_rps": 314.52,
       "efficiency_percent": 74.2,
       "system_response_time_ms": 23.5
     },
     {
       "replicas": 9,
       "relative_capacity": 6.33,
-      "saturation_capacity_rps": 335.35,
+      "saturation_capacity_rps": 335.32,
       "efficiency_percent": 70.3,
       "system_response_time_ms": 23.5
     },
     {
       "replicas": 10,
       "relative_capacity": 6.66,
-      "saturation_capacity_rps": 352.62,
+      "saturation_capacity_rps": 352.59,
       "efficiency_percent": 66.6,
       "system_response_time_ms": 23.5
     }
