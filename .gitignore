@@ -39,8 +39,16 @@ scripts/*omath*.py
 *.pyc
 *.log
 *.tmp
+.coverage
+htmlcov/
+*.egg-info/
 .env
 .env.*
+trace_summary.json
+openapi.json
+docs/_archive/
+.venv/
+venv/
 .vscode/
 __pycache__/
 .pytest_cache/
@@ -64,3 +72,4 @@ scripts/equation_para_list.txt
 audit_october/
 
 !.env.example
+thesis_project_file_inventory.csv
